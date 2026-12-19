@@ -86,21 +86,14 @@ async function createAndSendOtp({ email, purpose, fullName, payload = null, skip
       err.response?.data?.message || err.response?.data?.error || err.message || ""
     );
     console.error(`[EMAIL] Failed sending ${purpose} OTP to ${normalizedEmail}: ${errDetail}`);
-    const isResendSandboxBlock =
-      Boolean(process.env.RESEND_API_KEY) &&
-      !process.env.BREVO_API_KEY &&
-      /only send testing emails|verify a domain/i.test(errDetail);
     const isRenderSmtpBlocked =
       process.env.RENDER === "true" &&
-      !process.env.RESEND_API_KEY &&
       !process.env.BREVO_API_KEY &&
       /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|Greeting never received/i.test(
         errDetail
       );
-    const friendlyMsg = isResendSandboxBlock
-      ? "Resend's free test sender can only email your own Resend account email without a custom domain. Use BREVO_API_KEY on Render to send OTPs to any email address."
-      : isRenderSmtpBlocked
-      ? "Render blocks outbound SMTP ports (587/465). Add BREVO_API_KEY (recommended, sends to any email) or RESEND_API_KEY in Render Environment Variables."
+    const friendlyMsg = isRenderSmtpBlocked
+      ? "Render blocks outbound SMTP ports (587/465). Add BREVO_API_KEY and BREVO_SENDER_EMAIL in Render Environment Variables to deliver OTP emails over HTTPS."
       : "Unable to send verification email right now. Please check your email address and try again.";
     throw new ApiError(502, friendlyMsg, "EMAIL_SEND_FAILED");
   }

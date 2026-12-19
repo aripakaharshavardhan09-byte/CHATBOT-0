@@ -4,20 +4,12 @@ const { env } = require("../config/env");
 
 let smtpTransporters = [];
 
-function isResendConfigured() {
-  return Boolean(process.env.RESEND_API_KEY);
-}
-
 function isBrevoConfigured() {
   return Boolean(process.env.BREVO_API_KEY);
 }
 
 function isSmtpConfigured() {
-  return (
-    isBrevoConfigured() ||
-    isResendConfigured() ||
-    Boolean(env.smtp.host && env.smtp.user && env.smtp.pass)
-  );
+  return isBrevoConfigured() || Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
 }
 
 function getSmtpTransporters() {
@@ -159,29 +151,6 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
     );
     console.info(`[EMAIL] Sent ${purpose} OTP to ${to} via Brevo | id=${res.data?.messageId}`);
     return { sent: true, mode: "brevo", messageId: res.data?.messageId };
-  }
-
-  // 2. Optional HTTPS email provider: Resend API (never blocked on Render free tier!)
-  if (isResendConfigured()) {
-    const res = await axios.post(
-      "https://api.resend.com/emails",
-      {
-        from: process.env.RESEND_FROM || "CHATBOT + <onboarding@resend.dev>",
-        to: [to],
-        subject: meta.subject,
-        html,
-        text,
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        timeout: 10000,
-      }
-    );
-    console.info(`[EMAIL] Sent ${purpose} OTP to ${to} via Resend | id=${res.data?.id}`);
-    return { sent: true, mode: "resend", messageId: res.data?.id };
   }
 
   // 2. SMTP with strict timeouts and automatic 587 <-> 465 fallback
