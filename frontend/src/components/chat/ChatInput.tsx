@@ -91,20 +91,33 @@ export function ChatInput({
         )}
 
         <div className="glass-input rounded-2xl p-2 sm:p-2.5">
-          <textarea
-            ref={textareaRef}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            rows={1}
-            disabled={disabled}
-            placeholder={
-              selectedDocuments.length > 0
-                ? "Ask anything about your selected document(s)..."
-                : "Message CHATBOT +..."
-            }
-            className="max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
-          />
+          <div className="relative">
+            {!value && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 flex min-h-[42px] items-center px-2.5 py-1.5"
+              >
+                <span className="intelligence-marquee inline-flex items-center gap-2 text-[13px] font-bold uppercase tracking-[0.14em] sm:text-[13.5px]">
+                  <span className="intelligence-spark-dot h-2 w-2 shrink-0 rounded-full" />
+                  <span className="intelligence-shimmer-text">
+                    YOUR INTELLIGENCE IS HERE
+                  </span>
+                  <span className="intelligence-cursor" />
+                </span>
+              </div>
+            )}
+            <textarea
+              ref={textareaRef}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              rows={1}
+              disabled={disabled}
+              aria-label="YOUR INTELLIGENCE IS HERE"
+              placeholder=""
+              className="relative z-10 max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground focus:outline-none"
+            />
+          </div>
 
           <div className="mt-1 flex items-center justify-between gap-1.5 px-0.5 sm:gap-2 sm:px-1">
             <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">

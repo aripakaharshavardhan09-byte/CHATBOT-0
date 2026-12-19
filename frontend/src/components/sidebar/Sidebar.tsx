@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Check,
+  ChevronDown,
   FileText,
   LogOut,
   MessageSquare,
@@ -51,6 +52,28 @@ export function Sidebar({
   const navigate = useNavigate();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
+  const [historyOpen, setHistoryOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("chatbot_history_expanded");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleHistory = () => {
+    setHistoryOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("chatbot_history_expanded", String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const showHistoryList = historyOpen || Boolean(searchQuery.trim());
 
   const handleStartEdit = (c: ConversationItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -142,103 +165,130 @@ export function Sidebar({
 
       {/* Scrollable Recent Chats */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5">
-        <div className="px-2 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground/85">
-          Recent Chats
-        </div>
+        <button
+          type="button"
+          onClick={toggleHistory}
+          aria-expanded={showHistoryList}
+          className="press-motion flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground/90 transition-colors hover:bg-white/40 hover:text-foreground dark:hover:bg-white/5"
+        >
+          <span className="flex items-center gap-1.5">
+            <span>Recent Chats</span>
+            {conversations.length > 0 && !showHistoryList && (
+              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-primary">
+                {conversations.length}
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out",
+              showHistoryList ? "rotate-0" : "-rotate-90"
+            )}
+          />
+        </button>
 
-        {conversations.length === 0 ? (
-          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-            {searchQuery ? "No matching chats found." : "No conversations yet. Start a new chat!"}
-          </p>
-        ) : (
-          <ul className="space-y-1">
-            {conversations.map((conv) => {
-              const isActive = conv.id === activeConversationId;
-              const isEditing = editingId === conv.id;
+        <div
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-250 ease-out",
+            showHistoryList ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          )}
+        >
+          <div className="overflow-hidden pt-1">
+            {conversations.length === 0 ? (
+              <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+                {searchQuery ? "No matching chats found." : "No conversations yet. Start a new chat!"}
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {conversations.map((conv) => {
+                  const isActive = conv.id === activeConversationId;
+                  const isEditing = editingId === conv.id;
 
-              return (
-                <li key={conv.id}>
-                  <div
-                    onClick={() => {
-                      if (!isEditing) {
-                        onSelectConversation(conv.id);
-                        onCloseMobile?.();
-                      }
-                    }}
-                    className={cn(
-                      "press-motion group flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-all",
-                      isActive
-                        ? "border-primary/25 bg-primary/12 text-foreground shadow-sm backdrop-blur-md dark:bg-primary/20"
-                        : "border-transparent text-foreground/85 hover:border-white/40 hover:bg-white/45 dark:hover:border-white/10 dark:hover:bg-white/5"
-                    )}
-                  >
-                    <MessageSquare
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0 transition-colors",
-                        isActive ? "text-primary" : "opacity-65"
-                      )}
-                    />
-                    {isEditing ? (
+                  return (
+                    <li key={conv.id}>
                       <div
-                        className="flex min-w-0 flex-1 items-center gap-1"
-                        onClick={(e) => e.stopPropagation()}
+                        onClick={() => {
+                          if (!isEditing) {
+                            onSelectConversation(conv.id);
+                            onCloseMobile?.();
+                          }
+                        }}
+                        className={cn(
+                          "press-motion group flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-all",
+                          isActive
+                            ? "border-primary/25 bg-primary/12 text-foreground shadow-sm backdrop-blur-md dark:bg-primary/20"
+                            : "border-transparent text-foreground/85 hover:border-white/40 hover:bg-white/45 dark:hover:border-white/10 dark:hover:bg-white/5"
+                        )}
                       >
-                        <input
-                          autoFocus
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") handleSaveEdit(conv.id);
-                            if (e.key === "Escape") setEditingId(null);
-                          }}
-                          className="w-full rounded-lg border bg-background/90 px-2 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                        <MessageSquare
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0 transition-colors",
+                            isActive ? "text-primary" : "opacity-65"
+                          )}
                         />
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEdit(conv.id)}
-                          className="rounded-md p-1 text-emerald-600 hover:bg-background"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium">{conv.title}</div>
-                          <div className="text-[10.5px] text-muted-foreground">
-                            {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
-                            {conv.selectedDocumentIds?.length > 0 && " · Doc"}
+                        {isEditing ? (
+                          <div
+                            className="flex min-w-0 flex-1 items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              autoFocus
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleSaveEdit(conv.id);
+                                if (e.key === "Escape") setEditingId(null);
+                              }}
+                              className="w-full rounded-lg border bg-background/90 px-2 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(conv.id)}
+                              className="rounded-md p-1 text-emerald-600 hover:bg-background"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            onClick={(e) => handleStartEdit(conv, e)}
-                            className="rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
-                            title="Rename chat"
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteConversation(conv.id);
-                            }}
-                            className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
-                            title="Delete chat"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                        ) : (
+                          <>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[13px] font-medium">{conv.title}</div>
+                              <div className="text-[10.5px] text-muted-foreground">
+                                {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
+                                {conv.selectedDocumentIds?.length > 0 && " · Doc"}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                              <button
+                                type="button"
+                                onClick={(e) => handleStartEdit(conv, e)}
+                                className="rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                                title="Rename chat"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteConversation(conv.id);
+                                }}
+                                className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
+                                title="Delete chat"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
 
       <Separator className="opacity-60" />

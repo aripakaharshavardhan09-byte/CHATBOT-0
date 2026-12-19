@@ -38,6 +38,13 @@ function errorHandler(err, req, res, next) {
     statusCode = 400;
     code = "INVALID_REFERENCE";
     message = "Referenced record does not exist.";
+  } else if (
+    ["ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "ECONNRESET", "08001", "08006"].includes(err.code) ||
+    /ENOTFOUND|EAI_AGAIN|Connection terminated/i.test(String(err.message || ""))
+  ) {
+    statusCode = 503;
+    code = "DATABASE_UNAVAILABLE";
+    message = "Database connection is temporarily unavailable. Check your internet connection and try again.";
   }
 
   if (statusCode >= 500) {

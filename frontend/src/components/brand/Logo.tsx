@@ -263,15 +263,47 @@ export function Logo({
           <span>CHATBOT</span>
           <span
             className={cn(
-              "inline-flex items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-indigo-600 font-bold text-white shadow-sm",
+              "chatbot-plus-bubble relative inline-flex shrink-0 items-center justify-center rounded-full text-white",
               size === "sm"
-                ? "h-4 w-4 text-[11px]"
+                ? "h-[18px] w-[18px]"
                 : size === "lg"
-                ? "h-6 w-6 rounded-lg text-base"
-                : "h-[18px] w-[18px] text-[12px]"
+                ? "h-8 w-8"
+                : "h-[22px] w-[22px]"
             )}
+            aria-label="plus"
           >
-            +
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              className={cn(
+                "relative z-10 block drop-shadow-[0_1px_1px_rgba(15,23,42,0.35)]",
+                size === "sm"
+                  ? "h-[11px] w-[11px]"
+                  : size === "lg"
+                  ? "h-[18px] w-[18px]"
+                  : "h-[13px] w-[13px]"
+              )}
+              aria-hidden="true"
+            >
+              <line
+                x1="12"
+                y1="5.5"
+                x2="12"
+                y2="18.5"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+              <line
+                x1="5.5"
+                y1="12"
+                x2="18.5"
+                y2="12"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            </svg>
           </span>
         </div>
         {showTagline && (

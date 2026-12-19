@@ -1,10 +1,40 @@
+const dns = require("dns");
 const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
 const { env } = require("./env");
 
+// Prefer IPv4 DNS resolution to avoid intermittent IPv6 ENOTFOUND errors on local networks
+if (typeof dns.setDefaultResultOrder === "function") {
+  dns.setDefaultResultOrder("ipv4first");
+}
+
 let pool = null;
 let connected = false;
+
+const TRANSIENT_DB_CODES = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "57P01",
+  "08001",
+  "08006",
+  "08003",
+]);
+
+function isTransientDbError(err) {
+  if (!err) return false;
+  if (TRANSIENT_DB_CODES.has(err.code)) return true;
+  const msg = String(err.message || "");
+  return /ENOTFOUND|EAI_AGAIN|ECONNRESET|Connection terminated|timeout/i.test(msg);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function normalizeConnectionString(rawUrl) {
   if (!rawUrl) return rawUrl;
@@ -38,7 +68,23 @@ function getPool() {
 }
 
 async function query(text, params = []) {
-  return getPool().query(text, params);
+  const maxAttempts = 3;
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const result = await getPool().query(text, params);
+      connected = true;
+      return result;
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientDbError(err) || attempt === maxAttempts) {
+        if (isTransientDbError(err)) connected = false;
+        throw err;
+      }
+      await sleep(attempt * 300);
+    }
+  }
+  throw lastErr;
 }
 
 async function initSchema() {
