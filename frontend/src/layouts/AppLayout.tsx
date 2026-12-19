@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { LogOut, Menu, Moon, Settings, Sun, User as UserIcon } from "lucide-react";
 import { Sidebar } from "@/components/sidebar/Sidebar";
@@ -41,6 +41,7 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchingChats, setIsSearchingChats] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(
     searchParams.get("c")
   );
@@ -56,6 +57,7 @@ export function AppLayout() {
   }, [user?.preferences?.preferredModel, settings?.defaultModel]);
 
   const refreshConversations = useCallback(async () => {
+    if (searchQuery) setIsSearchingChats(true);
     try {
       const res = await api.get("/chat/conversations", {
         params: { search: searchQuery || undefined, limit: 60 },
@@ -63,15 +65,18 @@ export function AppLayout() {
       setConversations(res.data?.data?.conversations || []);
     } catch {
       // Ignore transient errors
+    } finally {
+      setIsSearchingChats(false);
     }
   }, [searchQuery]);
 
   useEffect(() => {
+    if (searchQuery) setIsSearchingChats(true);
     const timer = setTimeout(() => {
       refreshConversations();
     }, 180);
     return () => clearTimeout(timer);
-  }, [refreshConversations]);
+  }, [refreshConversations, searchQuery]);
 
   const upsertConversation = useCallback((conv: ConversationItem) => {
     setConversations((prev) => {
@@ -134,13 +139,25 @@ export function AppLayout() {
   };
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
-      {/* Desktop Sidebar */}
-      <div className="hidden h-full lg:flex">
+    <div className="ambient-mesh flex h-screen w-full overflow-hidden">
+      {/* Subtle drifting ambient orbs behind glass surfaces */}
+      <div className="ambient-orb -left-28 top-10 h-96 w-96 bg-blue-400/20 dark:bg-blue-600/20" />
+      <div
+        className="ambient-orb -right-24 top-1/4 h-80 w-80 bg-indigo-400/18 dark:bg-indigo-600/18"
+        style={{ animationDelay: "-5s" }}
+      />
+      <div
+        className="ambient-orb bottom-0 left-1/3 h-72 w-72 bg-cyan-300/16 dark:bg-cyan-600/14"
+        style={{ animationDelay: "-10s" }}
+      />
+
+      {/* Desktop Glass Sidebar */}
+      <div className="relative z-10 hidden h-full lg:flex">
         <Sidebar
           conversations={conversations}
           activeConversationId={activeConversationId}
           searchQuery={searchQuery}
+          isSearching={isSearchingChats}
           onSearchChange={setSearchQuery}
           onNewChat={handleNewChat}
           onSelectConversation={handleSelectConversation}
@@ -149,18 +166,19 @@ export function AppLayout() {
         />
       </div>
 
-      {/* Mobile Drawer Sidebar */}
+      {/* Mobile Glass Drawer Sidebar */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm transition-opacity"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 flex h-full shadow-2xl">
+          <div className="relative z-10 flex h-full shadow-2xl animate-fade-up">
             <Sidebar
               conversations={conversations}
               activeConversationId={activeConversationId}
               searchQuery={searchQuery}
+              isSearching={isSearchingChats}
               onSearchChange={setSearchQuery}
               onNewChat={handleNewChat}
               onSelectConversation={handleSelectConversation}
@@ -173,13 +191,13 @@ export function AppLayout() {
       )}
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-card/90 px-3 backdrop-blur sm:px-5">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="glass-surface flex h-14 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Button
               size="icon-sm"
               variant="ghost"
-              className="lg:hidden"
+              className="press-motion lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
@@ -188,11 +206,14 @@ export function AppLayout() {
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="truncate text-sm font-semibold text-foreground sm:text-[15px]">
+                <h2 className="truncate font-display text-sm font-bold text-foreground sm:text-[15.5px]">
                   {pageTitle}
                 </h2>
                 {location.pathname === "/" && headerModeLabel && (
-                  <Badge variant="default" className="hidden sm:inline-flex text-[10.5px]">
+                  <Badge
+                    variant="default"
+                    className="hidden border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-semibold backdrop-blur sm:inline-flex"
+                  >
                     {headerModeLabel}
                   </Badge>
                 )}
@@ -205,6 +226,7 @@ export function AppLayout() {
               size="icon-sm"
               variant="ghost"
               onClick={toggleTheme}
+              className="press-motion rounded-xl border border-transparent hover:border-border/70"
               title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
             >
               {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -214,16 +236,18 @@ export function AppLayout() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-bold uppercase text-primary transition-colors hover:bg-primary/25"
+                  className="press-motion flex h-8 w-8 items-center justify-center rounded-full border border-white/50 bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold uppercase text-white shadow-sm transition-shadow hover:shadow-md dark:border-white/15"
                   aria-label="Profile menu"
                 >
                   {user?.fullName?.charAt(0) || "U"}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent align="end" className="glass-panel w-56 rounded-2xl">
                 <DropdownMenuLabel className="space-y-0.5">
                   <div className="text-sm font-semibold text-foreground">{user?.fullName}</div>
-                  <div className="text-xs font-normal text-muted-foreground">{user?.email}</div>
+                  <div className="truncate text-xs font-normal text-muted-foreground">
+                    {user?.email}
+                  </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate("/settings")}>

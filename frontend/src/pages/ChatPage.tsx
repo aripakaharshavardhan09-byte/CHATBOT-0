@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
-import { AlertCircle, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileText } from "lucide-react";
+import { BotMascot } from "@/components/brand/Logo";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { ChatInput } from "@/components/chat/ChatInput";
@@ -336,9 +337,10 @@ export function ChatPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
         {loadingConv ? (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading conversation...
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+            <BotMascot size={56} mode="loading" />
+            <span className="text-xs font-medium">Loading conversation...</span>
+            <div className="shimmer-track h-1.5 w-40 rounded-full" />
           </div>
         ) : messages.length === 0 ? (
           <WelcomeScreen

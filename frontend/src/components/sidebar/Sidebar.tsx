@@ -14,8 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
+import { SearchMotionPill } from "@/components/brand/BotLoader";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/utils/cn";
@@ -26,6 +26,7 @@ interface SidebarProps {
   conversations: ConversationItem[];
   activeConversationId: string | null;
   searchQuery: string;
+  isSearching?: boolean;
   onSearchChange: (q: string) => void;
   onNewChat: () => void;
   onSelectConversation: (id: string) => void;
@@ -38,6 +39,7 @@ export function Sidebar({
   conversations,
   activeConversationId,
   searchQuery,
+  isSearching = false,
   onSearchChange,
   onNewChat,
   onSelectConversation,
@@ -70,7 +72,8 @@ export function Sidebar({
   };
 
   return (
-    <aside className="flex h-full w-72 shrink-0 flex-col border-r bg-card">
+    <aside className="glass-surface flex h-full w-[276px] shrink-0 flex-col border-r">
+      {/* Top 3D Logo Bar */}
       <div className="flex items-center justify-between px-4 py-3.5">
         <button
           type="button"
@@ -78,53 +81,77 @@ export function Sidebar({
             onNewChat();
             onCloseMobile?.();
           }}
-          className="text-left"
+          className="press-motion text-left focus:outline-none"
         >
-          <Logo size="md" />
+          <Logo size="md" mode={isSearching ? "loading" : "idle"} />
         </button>
         {onCloseMobile && (
-          <Button size="icon-sm" variant="ghost" onClick={onCloseMobile} className="lg:hidden">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={onCloseMobile}
+            className="press-motion lg:hidden"
+          >
             <X className="h-4 w-4" />
           </Button>
         )}
       </div>
 
-      <div className="px-3 pb-3">
-        <Button
-          className="w-full justify-start"
+      {/* Signature Glassy New Chat Button */}
+      <div className="px-3.5 pb-3">
+        <button
+          type="button"
           onClick={() => {
             onNewChat();
             onCloseMobile?.();
           }}
+          className="glass-new-chat-btn group flex h-10 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold"
         >
-          <Plus className="h-4 w-4" />
-          New Chat
-        </Button>
+          <Plus className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
+          <span>New Chat</span>
+        </button>
       </div>
 
-      <div className="px-3 pb-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
+      {/* Glass Search Input */}
+      <div className="px-3.5 pb-2">
+        <div className="glass-input relative flex items-center rounded-xl">
+          <Search className="pointer-events-none ml-3 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <input
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search conversations..."
-            className="h-9 pl-8 text-xs"
+            className="h-9 w-full bg-transparent px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              className="mr-2 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
+        {isSearching && (
+          <div className="mt-2 flex justify-center">
+            <SearchMotionPill label="Searching chats..." />
+          </div>
+        )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
-        <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      {/* Scrollable Recent Chats */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5">
+        <div className="px-2 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground/85">
           Recent Chats
         </div>
 
         {conversations.length === 0 ? (
-          <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-            {searchQuery ? "No matching chats." : "No conversations yet. Start a new chat!"}
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+            {searchQuery ? "No matching chats found." : "No conversations yet. Start a new chat!"}
           </p>
         ) : (
-          <ul className="space-y-0.5">
+          <ul className="space-y-1">
             {conversations.map((conv) => {
               const isActive = conv.id === activeConversationId;
               const isEditing = editingId === conv.id;
@@ -139,13 +166,18 @@ export function Sidebar({
                       }
                     }}
                     className={cn(
-                      "group flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                      "press-motion group flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-all",
                       isActive
-                        ? "bg-accent text-accent-foreground font-medium"
-                        : "text-foreground/85 hover:bg-muted"
+                        ? "border-primary/25 bg-primary/12 text-foreground shadow-sm backdrop-blur-md dark:bg-primary/20"
+                        : "border-transparent text-foreground/85 hover:border-white/40 hover:bg-white/45 dark:hover:border-white/10 dark:hover:bg-white/5"
                     )}
                   >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                    <MessageSquare
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 transition-colors",
+                        isActive ? "text-primary" : "opacity-65"
+                      )}
+                    />
                     {isEditing ? (
                       <div
                         className="flex min-w-0 flex-1 items-center gap-1"
@@ -159,12 +191,12 @@ export function Sidebar({
                             if (e.key === "Enter") handleSaveEdit(conv.id);
                             if (e.key === "Escape") setEditingId(null);
                           }}
-                          className="w-full rounded border bg-background px-1.5 py-0.5 text-xs focus:outline-none"
+                          className="w-full rounded-lg border bg-background/90 px-2 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
                         />
                         <button
                           type="button"
                           onClick={() => handleSaveEdit(conv.id)}
-                          className="rounded p-0.5 text-emerald-600 hover:bg-background"
+                          className="rounded-md p-1 text-emerald-600 hover:bg-background"
                         >
                           <Check className="h-3.5 w-3.5" />
                         </button>
@@ -172,7 +204,7 @@ export function Sidebar({
                     ) : (
                       <>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px]">{conv.title}</div>
+                          <div className="truncate text-[13px] font-medium">{conv.title}</div>
                           <div className="text-[10.5px] text-muted-foreground">
                             {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
                             {conv.selectedDocumentIds?.length > 0 && " · Doc"}
@@ -182,7 +214,7 @@ export function Sidebar({
                           <button
                             type="button"
                             onClick={(e) => handleStartEdit(conv, e)}
-                            className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                            className="rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
                             title="Rename chat"
                           >
                             <Pencil className="h-3 w-3" />
@@ -193,7 +225,7 @@ export function Sidebar({
                               e.stopPropagation();
                               onDeleteConversation(conv.id);
                             }}
-                            className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50"
+                            className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
                             title="Delete chat"
                           >
                             <Trash2 className="h-3 w-3" />
@@ -209,18 +241,18 @@ export function Sidebar({
         )}
       </div>
 
-      <Separator />
+      <Separator className="opacity-60" />
 
-      <nav className="space-y-0.5 p-2">
+      <nav className="space-y-0.5 p-2.5">
         <NavLink
           to="/documents"
           onClick={() => onCloseMobile?.()}
           className={({ isActive }) =>
             cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "press-motion flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-all",
               isActive
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "border-primary/25 bg-primary/12 text-foreground shadow-sm"
+                : "border-transparent text-muted-foreground hover:border-white/40 hover:bg-white/45 hover:text-foreground dark:hover:border-white/10 dark:hover:bg-white/5"
             )
           }
         >
@@ -230,7 +262,7 @@ export function Sidebar({
         <NavLink
           to="/documents?upload=1"
           onClick={() => onCloseMobile?.()}
-          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="press-motion flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-muted-foreground transition-all hover:border-white/40 hover:bg-white/45 hover:text-foreground dark:hover:border-white/10 dark:hover:bg-white/5"
         >
           <Upload className="h-4 w-4" />
           Upload Document
@@ -240,10 +272,10 @@ export function Sidebar({
           onClick={() => onCloseMobile?.()}
           className={({ isActive }) =>
             cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "press-motion flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-all",
               isActive
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "border-primary/25 bg-primary/12 text-foreground shadow-sm"
+                : "border-transparent text-muted-foreground hover:border-white/40 hover:bg-white/45 hover:text-foreground dark:hover:border-white/10 dark:hover:bg-white/5"
             )
           }
         >
@@ -252,26 +284,24 @@ export function Sidebar({
         </NavLink>
       </nav>
 
-      <Separator />
+      <Separator className="opacity-60" />
 
       <div className="flex items-center gap-2.5 p-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold uppercase text-primary">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/50 bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold uppercase text-white shadow-sm dark:border-white/15">
           {user?.fullName?.charAt(0) || "U"}
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-semibold text-foreground">
             {user?.fullName || "User"}
           </div>
-          <div className="truncate text-[11px] text-muted-foreground">
-            @{user?.username}
-          </div>
+          <div className="truncate text-[11px] text-muted-foreground">@{user?.username}</div>
         </div>
         <Button
           size="icon-sm"
           variant="ghost"
           onClick={handleLogout}
           title="Logout"
-          className="text-muted-foreground hover:text-destructive"
+          className="press-motion text-muted-foreground hover:text-destructive"
         >
           <LogOut className="h-4 w-4" />
         </Button>

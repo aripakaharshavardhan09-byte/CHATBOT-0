@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, FileUp, Loader2, UploadCloud } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileUp, UploadCloud } from "lucide-react";
+import { BotMascot } from "@/components/brand/Logo";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { api } from "@/services/api";
@@ -123,12 +124,12 @@ export function UploadDropzone({
         }}
         onClick={() => !uploading && inputRef.current?.click()}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed transition-colors",
+          "glass-card flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed transition-all",
           compact ? "px-4 py-6" : "px-6 py-10",
           dragging
-            ? "border-primary bg-accent/60"
-            : "border-border bg-card hover:border-primary/50 hover:bg-accent/25",
-          uploading && "pointer-events-none opacity-80"
+            ? "scale-[1.01] border-primary bg-primary/10"
+            : "border-primary/25 hover:border-primary/55",
+          uploading && "pointer-events-none opacity-90"
         )}
       >
         <input
@@ -140,11 +141,11 @@ export function UploadDropzone({
           onChange={(e) => e.target.files && handleFiles(e.target.files)}
         />
 
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-primary">
+        <div className="glass-panel flex h-16 w-16 items-center justify-center rounded-2xl text-primary">
           {uploading ? (
-            <Loader2 className="h-6 w-6 animate-spin" />
+            <BotMascot size={48} mode="loading" />
           ) : (
-            <UploadCloud className="h-6 w-6" />
+            <UploadCloud className="h-7 w-7" />
           )}
         </div>
 

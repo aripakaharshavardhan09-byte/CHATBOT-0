@@ -52,25 +52,27 @@ export function ChatInput({
   };
 
   return (
-    <div className="border-t bg-background/95 px-3 py-3 backdrop-blur sm:px-6">
+    <div className="px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
       <div className="mx-auto max-w-4xl space-y-2">
         {selectedDocuments.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             {selectedDocuments.map((doc) => (
               <div
                 key={doc.id}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/25 bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground"
+                className="glass-panel inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-foreground animate-fade-up"
               >
                 <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="truncate max-w-[200px]">{doc.originalFileName}</span>
+                <span className="max-w-[180px] truncate sm:max-w-[240px]">
+                  {doc.originalFileName}
+                </span>
                 {doc.processingStatus === "completed" ? (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" title="Ready" />
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" title="Ready" />
                 ) : doc.processingStatus === "failed" ? (
-                  <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/50 dark:text-red-300">
+                  <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-900/50 dark:text-red-300">
                     Failed
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
                     <Loader2 className="h-2.5 w-2.5 animate-spin" />
                     {doc.processingProgress > 0 ? `${doc.processingProgress}%` : "Reading"}
                   </span>
@@ -78,7 +80,7 @@ export function ChatInput({
                 <button
                   type="button"
                   onClick={() => onRemoveDocument(doc.id)}
-                  className="ml-0.5 rounded-full p-0.5 hover:bg-primary/15"
+                  className="ml-0.5 rounded-full p-0.5 text-muted-foreground hover:bg-primary/15 hover:text-foreground"
                   aria-label={`Remove ${doc.originalFileName}`}
                 >
                   <X className="h-3 w-3" />
@@ -88,7 +90,7 @@ export function ChatInput({
           </div>
         )}
 
-        <div className="rounded-2xl border bg-card p-2 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
+        <div className="glass-input rounded-2xl p-2 sm:p-2.5">
           <textarea
             ref={textareaRef}
             value={value}
@@ -98,8 +100,8 @@ export function ChatInput({
             disabled={disabled}
             placeholder={
               selectedDocuments.length > 0
-                ? "Ask a question about your selected document(s)..."
-                : "Ask CHATBOT + anything..."
+                ? "Ask anything about your selected document(s)..."
+                : "Message CHATBOT +..."
             }
             className="max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
@@ -111,14 +113,14 @@ export function ChatInput({
                 variant="ghost"
                 size="sm"
                 onClick={onUploadClick}
-                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                className="press-motion h-8 rounded-xl px-2.5 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground dark:hover:bg-white/10"
                 title="Upload PDF or DOCX"
               >
                 <Paperclip className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Attach doc</span>
               </Button>
 
-              <div className="inline-flex rounded-lg border bg-muted/60 p-0.5 text-[11px]">
+              <div className="inline-flex rounded-xl border border-white/40 bg-muted/55 p-0.5 text-[11px] backdrop-blur dark:border-white/10">
                 {(
                   [
                     { id: "normal", label: "General" },
@@ -131,7 +133,7 @@ export function ChatInput({
                     type="button"
                     onClick={() => onModeChange(item.id)}
                     className={cn(
-                      "rounded-md px-2 py-1 font-medium transition-colors",
+                      "press-motion rounded-lg px-2.5 py-1 font-semibold transition-all",
                       mode === item.id
                         ? "bg-card text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
@@ -150,32 +152,31 @@ export function ChatInput({
                   size="sm"
                   variant="destructive"
                   onClick={onStop}
-                  className="h-8 rounded-full px-3"
+                  className="press-motion h-8 rounded-full px-3.5 shadow-sm"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Stop
                 </Button>
               ) : (
-                <Button
+                <button
                   type="button"
-                  size="sm"
                   onClick={onSend}
                   disabled={!value.trim() || disabled}
-                  className="h-8 rounded-full px-3.5"
+                  className="glass-new-chat-btn inline-flex h-8 items-center gap-1.5 rounded-full px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Send className="h-3.5 w-3.5" />
                   Send
-                </Button>
+                </button>
               )}
             </div>
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-muted-foreground">
+        <p className="text-center text-[11px] text-muted-foreground/85">
           {mode === "document"
-            ? "Document Mode: Answers are grounded strictly in your selected document evidence with page citations."
+            ? "Document Mode: Grounded strictly in your selected document evidence with page citations."
             : mode === "mixed"
-            ? "Mixed Mode: Responses clearly separate document facts from additional general knowledge."
+            ? "Mixed Mode: Clearly separates document facts from additional general knowledge."
             : "Press Enter to send, Shift + Enter for a new line. Verify important answers."}
         </p>
       </div>

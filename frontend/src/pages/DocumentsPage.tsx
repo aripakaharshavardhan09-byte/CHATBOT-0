@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FileStack, Loader2, Search } from "lucide-react";
+import { FileStack, Search } from "lucide-react";
+import { BotMascot } from "@/components/brand/Logo";
+import { SearchMotionPill } from "@/components/brand/BotLoader";
 import { UploadDropzone } from "@/components/documents/UploadDropzone";
 import { DocumentCard } from "@/components/documents/DocumentCard";
 import { DocumentPreviewModal } from "@/components/documents/DocumentPreviewModal";
@@ -98,14 +100,17 @@ export function DocumentsPage() {
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full max-w-xs">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search your documents..."
-              className="h-9 pl-8 text-xs"
-            />
+          <div className="flex flex-wrap items-center gap-2.5 w-full max-w-md">
+            <div className="glass-input relative flex flex-1 items-center rounded-xl min-w-[220px]">
+              <Search className="pointer-events-none ml-3 h-4 w-4 shrink-0 text-muted-foreground" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search your documents..."
+                className="h-9 w-full bg-transparent px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+            </div>
+            {search && loading && <SearchMotionPill label="Searching..." />}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -138,9 +143,10 @@ export function DocumentsPage() {
         )}
 
         {loading ? (
-          <div className="flex h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading your documents...
+          <div className="glass-card flex h-52 flex-col items-center justify-center gap-3 rounded-2xl text-sm text-muted-foreground">
+            <BotMascot size={54} mode="loading" />
+            <span className="text-xs font-medium">Loading your documents...</span>
+            <div className="shimmer-track h-1.5 w-40 rounded-full" />
           </div>
         ) : documents.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed bg-card py-14 text-center">

@@ -42,7 +42,7 @@ export function DocumentCard({
     doc.processingStatus === "completed" && doc.failedPages && doc.failedPages.length > 0;
 
   return (
-    <Card className="flex flex-col gap-3 p-4 transition-shadow hover:shadow-md">
+    <Card className="glass-card glass-card-interactive flex flex-col gap-3 rounded-2xl p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
@@ -106,10 +106,17 @@ export function DocumentCard({
 
       {active && (
         <div className="space-y-1.5">
-          <Progress value={doc.processingProgress || 5} />
+          <div className="shimmer-track h-2 w-full rounded-full">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-300"
+              style={{ width: `${Math.max(6, doc.processingProgress || 5)}%` }}
+            />
+          </div>
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
             <span className="truncate">{doc.processingMessage || "Processing..."}</span>
-            <span className="font-mono font-medium">{doc.processingProgress || 0}%</span>
+            <span className="font-mono font-semibold text-primary">
+              {doc.processingProgress || 0}%
+            </span>
           </div>
         </div>
       )}
@@ -125,7 +132,7 @@ export function DocumentCard({
           size="sm"
           onClick={() => onStartChat(doc)}
           disabled={doc.processingStatus !== "completed"}
-          className="flex-1"
+          className="glass-new-chat-btn flex-1 rounded-xl"
         >
           <MessageSquarePlus className="h-3.5 w-3.5" />
           Chat with Doc

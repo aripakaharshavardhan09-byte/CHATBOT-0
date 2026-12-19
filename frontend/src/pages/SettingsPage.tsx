@@ -131,15 +131,17 @@ export function SettingsPage() {
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mx-auto max-w-3xl space-y-6 animate-fade-up">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Settings</h1>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">
+            Settings
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Manage your CHATBOT + workspace preferences, security, and system status.
           </p>
         </div>
 
-        <Card>
+        <Card className="glass-card rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <UserIcon className="h-4 w-4 text-primary" />
@@ -163,7 +165,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="glass-card rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Palette className="h-4 w-4 text-primary" />
@@ -234,7 +236,7 @@ export function SettingsPage() {
         </Card>
 
         {/* Change Password with Email OTP */}
-        <Card>
+        <Card className="glass-card rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <KeyRound className="h-4 w-4 text-primary" />
@@ -338,7 +340,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="glass-card rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Cpu className="h-4 w-4 text-primary" />

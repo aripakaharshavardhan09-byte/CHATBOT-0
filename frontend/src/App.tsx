@@ -11,19 +11,14 @@ import { ChatPage } from "@/pages/ChatPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
+import { BotSplashLoader } from "@/components/brand/BotLoader";
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          Loading CHATBOT +...
-        </div>
-      </div>
-    );
+    return <BotSplashLoader label="Preparing your workspace..." />;
   }
 
   if (!isAuthenticated) {

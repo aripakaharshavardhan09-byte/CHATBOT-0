@@ -115,13 +115,18 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/40 to-slate-100 p-4 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-      <div className="w-full max-w-md space-y-5">
+    <div className="ambient-mesh flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <div className="ambient-orb -left-24 -top-24 h-80 w-80 bg-blue-400/25 dark:bg-blue-600/20" />
+      <div
+        className="ambient-orb -bottom-24 -right-24 h-80 w-80 bg-indigo-400/22 dark:bg-indigo-600/20"
+        style={{ animationDelay: "-6s" }}
+      />
+      <div className="relative z-10 w-full max-w-md space-y-5 animate-fade-up">
         <div className="flex flex-col items-center text-center">
           <Logo size="lg" showTagline />
         </div>
 
-        <Card className="border-border/80 shadow-lg">
+        <Card className="glass-card rounded-3xl">
           {step === "form" ? (
             <>
               <CardHeader className="space-y-1">
