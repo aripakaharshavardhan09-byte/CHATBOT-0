@@ -67,14 +67,29 @@ def health_check() -> Dict[str, Any]:
     }
 
 
+def _materialize_from_db_if_missing(
+    file_path: Path, user_id: str, document_id: str, file_type: str
+) -> Path:
+    """If local file isn't present on disk, fetch its BYTEA binary from NeonDB document_files."""
+    if file_path.exists():
+        return file_path
+    data = get_postgres_store().get_document_file_bytes(user_id=user_id, document_id=document_id)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded document file not found in storage or database.",
+        )
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(data)
+    return file_path
+
+
 @router.post("/extract", dependencies=[Depends(verify_service_secret)])
 def extract_document(payload: ExtractRequest) -> Dict[str, Any]:
     file_path = _resolve_document_path(payload.filePath, payload.storageKey)
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Uploaded document file not found in storage.",
-        )
+    file_path = _materialize_from_db_if_missing(
+        file_path, payload.userId, payload.documentId, payload.fileType
+    )
 
     manager = get_job_manager()
     job = manager.create_job(document_id=payload.documentId, user_id=payload.userId)
@@ -116,11 +131,9 @@ def extract_document(payload: ExtractRequest) -> Dict[str, Any]:
 @router.post("/extract/retry", dependencies=[Depends(verify_service_secret)])
 def retry_extract_document(payload: RetryExtractRequest) -> Dict[str, Any]:
     file_path = _resolve_document_path(payload.filePath, payload.storageKey)
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Uploaded document file not found in storage.",
-        )
+    file_path = _materialize_from_db_if_missing(
+        file_path, payload.userId, payload.documentId, payload.fileType
+    )
 
     manager = get_job_manager()
     job = manager.create_job(document_id=payload.documentId, user_id=payload.userId)

@@ -19,9 +19,16 @@ function resolveLocalPath(storageKey) {
  * so files persist across restarts/redeploys and never rely on ephemeral disk.
  * Keeps a private local mirror only when the Python AI service runs locally on the same machine.
  */
-async function storeUploadedFile({ tempFilePath, userId, fileType, documentId, mimeType }) {
+async function storeUploadedFile({
+  tempFilePath,
+  userId,
+  fileType,
+  documentId,
+  mimeType,
+  storageKey,
+}) {
   const buffer = await fs.promises.readFile(tempFilePath);
-  const key = `${userId}/${crypto.randomUUID()}.${fileType}`;
+  const key = storageKey || `${userId}/${crypto.randomUUID()}.${fileType}`;
 
   await query(
     `INSERT INTO document_files (document_id, user_id, content, mime_type, file_size)

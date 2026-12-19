@@ -102,6 +102,7 @@ const uploadDocuments = asyncHandler(async (req, res) => {
         fileType,
         documentId: doc.id,
         mimeType: file.mimetype || "",
+        storageKey: key,
       });
 
       try {

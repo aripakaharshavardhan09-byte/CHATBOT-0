@@ -59,6 +59,10 @@ export function ChatPage() {
 
   const { isStreaming, sendStream, stop } = useChatStream();
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Prevent useEffect([convParam]) from wiping live messages when a brand-new chat gets its URL ?c=<id>
+  const skipNextFetchConvIdRef = useRef<string | null>(null);
+  const isStreamingRef = useRef(false);
+  isStreamingRef.current = isStreaming;
 
   const loadDocuments = useCallback(async () => {
     try {
@@ -92,6 +96,8 @@ export function ChatPage() {
   // Load messages smoothly when URL conversation ID changes (instant from cache + live NeonDB sync)
   useEffect(() => {
     if (!convParam) {
+      // Do not clear messages if a stream is actively creating a new chat right now
+      if (isStreamingRef.current) return;
       setActiveConversationId(null);
       setMessages([]);
       setLoadingConv(false);
@@ -100,6 +106,12 @@ export function ChatPage() {
         setSelectedDocIds([]);
         setMode(user?.preferences?.defaultMode || "normal");
       }
+      return;
+    }
+
+    // If this convParam was just assigned mid-stream by onMeta, keep the live streaming messages intact!
+    if (skipNextFetchConvIdRef.current === convParam) {
+      skipNextFetchConvIdRef.current = null;
       return;
     }
 
@@ -252,7 +264,8 @@ export function ChatPage() {
           onMeta(meta) {
             upsertConversation(meta.conversation);
             setHeaderTitle(meta.conversation.title);
-            if (!activeConversationId) {
+            if (!activeConversationId && meta.conversation.id) {
+              skipNextFetchConvIdRef.current = meta.conversation.id;
               setActiveConversationId(meta.conversation.id);
               setSearchParams({ c: meta.conversation.id }, { replace: true });
             }
@@ -377,7 +390,7 @@ export function ChatPage() {
             onUploadClick={() => setUploadModalOpen(true)}
           />
         ) : (
-          <div className="mx-auto max-w-4xl space-y-6 pb-4">
+          <div className="mx-auto max-w-4xl space-y-8 px-1 pb-8 sm:px-2">
             {messages.map((msg) => (
               <MessageBubble
                 key={msg.id}

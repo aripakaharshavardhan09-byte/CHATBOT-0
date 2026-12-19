@@ -303,6 +303,19 @@ class PostgresStore:
                 return [dict(r) for r in cur.fetchall()]
 
 
+    def get_document_file_bytes(self, user_id: str, document_id: str) -> Optional[bytes]:
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT content FROM document_files WHERE document_id = %s::uuid AND user_id = %s::uuid",
+                    (document_id, user_id),
+                )
+                row = cur.fetchone()
+                if not row or row[0] is None:
+                    return None
+                return bytes(row[0])
+
+
 _store_instance: Optional[PostgresStore] = None
 
 

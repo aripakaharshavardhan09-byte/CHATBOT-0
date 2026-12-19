@@ -483,24 +483,24 @@
   background: hsl(var(--muted-foreground) / 0.42);
 }
 
-/* Markdown & math prose polish */
+/* Markdown & math prose polish — natural word wrapping & proper aligned tables */
 .chatbot-prose {
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
 }
 .chatbot-prose pre {
   margin: 0;
   overflow-x: auto;
 }
-.chatbot-prose table {
-  display: block;
+.chatbot-prose table.chatbot-table {
+  display: table;
   width: 100%;
-  overflow-x: auto;
   border-collapse: collapse;
 }
 .chatbot-prose .katex-display {
   overflow-x: auto;
-  padding: 0.4rem 0;
+  padding: 0.5rem 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
