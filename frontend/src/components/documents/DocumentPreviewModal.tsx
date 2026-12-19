@@ -107,7 +107,7 @@ export function DocumentPreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] max-w-4xl flex-col overflow-hidden">
+      <DialogContent className="flex max-h-[88vh] w-[calc(100vw-1.25rem)] max-w-4xl flex-col overflow-hidden p-4 sm:p-6">
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -126,9 +126,10 @@ export function DocumentPreviewModal({
               </div>
             </div>
             {doc && (
-              <Button size="sm" variant="outline" onClick={handleDownload}>
+              <Button size="sm" variant="outline" onClick={handleDownload} className="shrink-0">
                 <Download className="h-3.5 w-3.5" />
-                Download Original
+                <span className="hidden sm:inline">Download Original</span>
+                <span className="sm:hidden">Download</span>
               </Button>
             )}
           </div>

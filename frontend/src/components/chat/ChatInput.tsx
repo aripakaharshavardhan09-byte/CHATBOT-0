@@ -52,7 +52,7 @@ export function ChatInput({
   };
 
   return (
-    <div className="px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
+    <div className="px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4">
       <div className="mx-auto max-w-4xl space-y-2">
         {selectedDocuments.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -106,14 +106,14 @@ export function ChatInput({
             className="max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
 
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-1.5">
+          <div className="mt-1 flex items-center justify-between gap-1.5 px-0.5 sm:gap-2 sm:px-1">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={onUploadClick}
-                className="press-motion h-8 rounded-xl px-2.5 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground dark:hover:bg-white/10"
+                className="press-motion h-8 shrink-0 rounded-xl px-2 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground sm:px-2.5 dark:hover:bg-white/10"
                 title="Upload PDF or DOCX"
               >
                 <Paperclip className="h-3.5 w-3.5" />
@@ -133,7 +133,7 @@ export function ChatInput({
                     type="button"
                     onClick={() => onModeChange(item.id)}
                     className={cn(
-                      "press-motion rounded-lg px-2.5 py-1 font-semibold transition-all",
+                      "press-motion rounded-lg px-2 py-1 font-semibold transition-all sm:px-2.5",
                       mode === item.id
                         ? "bg-card text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
@@ -145,14 +145,14 @@ export function ChatInput({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {isStreaming ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="destructive"
                   onClick={onStop}
-                  className="press-motion h-8 rounded-full px-3.5 shadow-sm"
+                  className="press-motion h-8 rounded-full px-3 shadow-sm sm:px-3.5"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Stop
@@ -162,10 +162,10 @@ export function ChatInput({
                   type="button"
                   onClick={onSend}
                   disabled={!value.trim() || disabled}
-                  className="glass-new-chat-btn inline-flex h-8 items-center gap-1.5 rounded-full px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+                  className="glass-new-chat-btn inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45 sm:px-4"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Send
+                  <span className="hidden sm:inline">Send</span>
                 </button>
               )}
             </div>

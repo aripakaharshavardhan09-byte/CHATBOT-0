@@ -23,11 +23,11 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 100
     chunk_size_tokens: int = 800
     chunk_overlap_tokens: int = 120
-    embedding_batch_size: int = 32
+    embedding_batch_size: int = 64
     storage_root: str = str(Path(__file__).resolve().parents[2] / "storage")
     port: int = 8001
     tesseract_cmd: Optional[str] = None
-    ocr_dpi: int = 200
+    ocr_dpi: int = 145
     ocr_min_text_chars: int = 25
 
     @property

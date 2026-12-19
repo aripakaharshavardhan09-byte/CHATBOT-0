@@ -374,7 +374,7 @@ export function ChatPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
+      <div className="flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-6">
         {loadingConv ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
             <BotMascot size={56} mode="loading" />

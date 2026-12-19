@@ -157,22 +157,28 @@ class JobManager:
             raise RuntimeError(f"Job {job_id} not found")
 
         last_reported_pct = -1
+        last_sync_ts = 0.0
 
         def on_progress(curr: int, total: int, msg: str) -> None:
-            nonlocal last_reported_pct
+            import time
+
+            nonlocal last_reported_pct, last_sync_ts
             stage = ProcessingStage.OCR_PROCESSING if "OCR" in msg else ProcessingStage.EXTRACTING
-            pct = 5 + int((curr / max(1, total)) * 40)
-            if pct >= last_reported_pct + 4 or curr == total or stage == ProcessingStage.OCR_PROCESSING:
+            pct = 5 + int((curr / max(1, total)) * 45)
+            now = time.monotonic()
+            should_sync = (curr == total) or (pct >= last_reported_pct + 12) or (now - last_sync_ts >= 1.5)
+            if should_sync:
                 last_reported_pct = pct
-                self._update(
-                    job_id,
-                    status=stage,
-                    progress=pct,
-                    message=msg,
-                    current_page=curr,
-                    total_pages=total,
-                    sync_mongo=True,
-                )
+                last_sync_ts = now
+            self._update(
+                job_id,
+                status=stage,
+                progress=pct,
+                message=msg,
+                current_page=curr,
+                total_pages=total,
+                sync_mongo=should_sync,
+            )
 
         try:
             self._update(

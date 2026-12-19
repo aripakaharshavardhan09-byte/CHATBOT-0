@@ -27,7 +27,7 @@ if (isProduction) {
       },
     ],
     {
-      killOthers: ["failure", "success"],
+      killOthersOn: ["failure", "success"],
       restartTries: 0,
     }
   );

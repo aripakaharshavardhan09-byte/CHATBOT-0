@@ -11,7 +11,6 @@ import {
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import {
   STATUS_LABELS,
   formatBytes,
@@ -43,7 +42,7 @@ export function DocumentCard({
 
   return (
     <Card className="glass-card glass-card-interactive flex flex-col gap-3 rounded-2xl p-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap sm:gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
             <FileText className="h-5 w-5" />

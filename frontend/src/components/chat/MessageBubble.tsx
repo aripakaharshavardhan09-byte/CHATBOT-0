@@ -52,10 +52,10 @@ export function MessageBubble({
 
   if (isUser) {
     return (
-      <div className="group flex justify-end gap-2.5 animate-fade-up sm:gap-3">
+      <div className="group flex justify-end gap-2 animate-fade-up sm:gap-3">
         <div className="flex max-w-[88%] flex-col items-end sm:max-w-[75%]">
           {isEditing ? (
-            <div className="glass-card w-full min-w-[260px] space-y-2 rounded-2xl p-3 sm:min-w-[400px]">
+            <div className="glass-card w-full min-w-[240px] space-y-2 rounded-2xl p-3 sm:min-w-[400px]">
               <Textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -88,10 +88,10 @@ export function MessageBubble({
             </div>
           ) : (
             <>
-              <div className="whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm border border-white/25 bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)]">
+              <div className="break-words whitespace-pre-wrap rounded-2xl rounded-tr-sm border border-white/25 bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-600 px-3.5 py-2.5 text-[14.5px] leading-relaxed text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)] sm:px-4 sm:text-[15px]">
                 {message.content}
               </div>
-              <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+              <div className="mt-1 flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                 {message.isEdited && (
                   <span className="mr-1 text-[11px] text-muted-foreground">(edited)</span>
                 )}
@@ -102,7 +102,7 @@ export function MessageBubble({
                   title="Copy message"
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -124,21 +124,34 @@ export function MessageBubble({
             </>
           )}
         </div>
-        <div className="glass-panel flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground">
+        <div className="glass-panel hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground sm:flex">
           <User className="h-4 w-4" />
         </div>
       </div>
     );
   }
 
-  // Open, borderless ChatGPT-style response layout — full readable width, zero cramped box!
+  // Responsive ChatGPT-style open layout:
+  // - On MOBILE (< sm): compact header row above + FULL 100% width for answers, headings, code & tables!
+  // - On TABLET/LAPTOP (sm+): clean side-by-side 3D robot avatar gutter.
   return (
-    <div className="group flex items-start gap-3 animate-fade-up sm:gap-4">
-      <div className="glass-panel mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl p-0.5">
-        <BotMascot size={30} mode={isStreaming ? "thinking" : "idle"} />
+    <div className="group flex flex-col gap-2 animate-fade-up sm:flex-row sm:items-start sm:gap-4">
+      <div className="flex items-center gap-2.5 sm:block">
+        <div className="glass-panel flex h-8 w-8 shrink-0 items-center justify-center rounded-xl p-0.5 sm:mt-0.5 sm:h-9 sm:w-9">
+          <BotMascot size={28} mode={isStreaming ? "thinking" : "idle"} />
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground sm:hidden">
+          <span className="font-display text-[13px] font-bold text-foreground">CHATBOT +</span>
+          {message.mode !== "normal" && (
+            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
+              {message.mode === "document" ? "Document RAG" : "Mixed Mode"}
+            </span>
+          )}
+        </div>
       </div>
-      <div className="min-w-0 flex-1 space-y-3">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+
+      <div className="min-w-0 flex-1 space-y-2.5 sm:space-y-3">
+        <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
           <span className="font-display text-[13px] font-bold text-foreground">CHATBOT +</span>
           {message.mode !== "normal" && (
             <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
@@ -156,11 +169,11 @@ export function MessageBubble({
         </div>
 
         {message.citations && message.citations.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-border/50">
+          <div className="space-y-2 border-t border-border/50 pt-2.5">
             <div className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
               Sources & Citations
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {message.citations.map((citation, idx) => {
                 const pageLabel =
                   citation.pageStart != null
@@ -174,15 +187,15 @@ export function MessageBubble({
                     type="button"
                     onClick={() => onOpenCitation?.(citation)}
                     className={cn(
-                      "glass-card glass-card-interactive inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-xs"
+                      "glass-card glass-card-interactive inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-[11.5px] sm:gap-2 sm:px-3 sm:text-xs"
                     )}
                     title={citation.snippet || "Open source page"}
                   >
                     <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span className="max-w-[200px] truncate font-medium text-foreground">
+                    <span className="max-w-[155px] truncate font-medium text-foreground sm:max-w-[210px]">
                       {citation.documentName}
                     </span>
-                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-primary">
+                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary sm:text-[10.5px]">
                       {pageLabel}
                     </span>
                     {citation.sectionHeading && (
@@ -206,7 +219,7 @@ export function MessageBubble({
             >
               {copied ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
                   Copied
                 </>
               ) : (

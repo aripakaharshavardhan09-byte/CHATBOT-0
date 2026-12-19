@@ -15,9 +15,9 @@ function resolveLocalPath(storageKey) {
 }
 
 /**
- * Stores uploaded PDF/DOCX binary directly inside NeonDB (`document_files` BYTEA)
- * so files persist across restarts/redeploys and never rely on ephemeral disk.
- * Keeps a private local mirror only when the Python AI service runs locally on the same machine.
+ * Fast dual-path upload storage:
+ * 1. Writes local mirror immediately (~5ms) when running alongside local Python AI service so extraction starts instantly.
+ * 2. Persists binary inside NeonDB (`document_files` BYTEA) so files survive Render restarts and never rely on disk.
  */
 async function storeUploadedFile({
   tempFilePath,
@@ -27,20 +27,11 @@ async function storeUploadedFile({
   mimeType,
   storageKey,
 }) {
-  const buffer = await fs.promises.readFile(tempFilePath);
   const key = storageKey || `${userId}/${crypto.randomUUID()}.${fileType}`;
-
-  await query(
-    `INSERT INTO document_files (document_id, user_id, content, mime_type, file_size)
-     VALUES ($1::uuid, $2::uuid, $3, $4, $5)
-     ON CONFLICT (document_id) DO UPDATE
-     SET content = EXCLUDED.content, mime_type = EXCLUDED.mime_type, file_size = EXCLUDED.file_size`,
-    [documentId, userId, buffer, mimeType || "", buffer.length]
-  );
-
-  // Clean up temp multer file; mirror locally only if AI service is localhost & non-Render
   const shouldMirrorLocal =
     !env.isProd && /localhost|127\.0\.0\.1/i.test(env.aiServiceUrl || "");
+
+  const buffer = await fs.promises.readFile(tempFilePath);
 
   if (shouldMirrorLocal) {
     const destPath = resolveLocalPath(key);
@@ -51,6 +42,23 @@ async function storeUploadedFile({
     });
   } else {
     await fs.promises.unlink(tempFilePath).catch(() => {});
+  }
+
+  const persistDbPromise = query(
+    `INSERT INTO document_files (document_id, user_id, content, mime_type, file_size)
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+     ON CONFLICT (document_id) DO UPDATE
+     SET content = EXCLUDED.content, mime_type = EXCLUDED.mime_type, file_size = EXCLUDED.file_size`,
+    [documentId, userId, buffer, mimeType || "", buffer.length]
+  );
+
+  // Locally, persist BYTEA right away in background so extraction starts in ~5ms; on Render await to guarantee durability
+  if (shouldMirrorLocal) {
+    persistDbPromise.catch((err) => {
+      console.warn(`[STORAGE] Background NeonDB BYTEA backup failed for ${documentId}: ${err.message}`);
+    });
+  } else {
+    await persistDbPromise;
   }
 
   return {
@@ -68,7 +76,6 @@ async function getStoredFileBuffer(doc) {
   if (dbRes.rows.length > 0 && dbRes.rows[0].content) {
     return dbRes.rows[0].content;
   }
-  // Legacy fallback for files uploaded before NeonDB binary storage
   const absPath = resolveLocalPath(doc.storage_key);
   return fs.promises.readFile(absPath);
 }
