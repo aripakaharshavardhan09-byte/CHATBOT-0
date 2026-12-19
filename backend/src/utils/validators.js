@@ -70,7 +70,7 @@ const resetPasswordSchema = z
 const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, "Current password is required").max(128),
-    otp: otpSchema,
+    otp: otpSchema.optional(),
     newPassword: passwordPolicy,
     confirmPassword: z.string().min(1, "Please confirm your new password"),
   })

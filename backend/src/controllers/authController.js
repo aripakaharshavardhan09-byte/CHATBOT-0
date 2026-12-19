@@ -13,6 +13,13 @@ const {
 } = require("../utils/tokens");
 const { createAndSendOtp, verifyOtp } = require("../services/otpService");
 
+function isEmailOtpDisabledOnHost() {
+  // Render free tier blocks outbound SMTP ports 25/465/587 at the firewall level.
+  // Allow instant direct registration there without requiring third-party email APIs,
+  // while keeping full 6-digit Gmail OTP verification enabled locally.
+  return process.env.DISABLE_EMAIL_OTP === "true" || process.env.RENDER === "true";
+}
+
 async function issueSessionTokens(user, req, res, rememberMe = false) {
   const tokenUser = { _id: user.id, username: user.username };
   const accessToken = signAccessToken(tokenUser);
@@ -57,6 +64,28 @@ const register = asyncHandler(async (req, res) => {
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
+
+  if (isEmailOtpDisabledOnHost()) {
+    const inserted = await query(
+      `INSERT INTO users (full_name, username, email, password_hash, email_verified)
+       VALUES ($1, $2, $3, $4, FALSE)
+       RETURNING id, full_name, username, email, email_verified, preferences, created_at, updated_at`,
+      [fullName, normalizedUsername, normalizedEmail, passwordHash]
+    );
+    const user = inserted.rows[0];
+    const { accessToken } = await issueSessionTokens(user, req, res, false);
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        requiresOtp: false,
+        user: mapUser(user),
+        accessToken,
+      },
+      message: "Account created successfully!",
+    });
+  }
+
   const otpInfo = await createAndSendOtp({
     email: normalizedEmail,
     purpose: "register",
@@ -274,6 +303,15 @@ const me = asyncHandler(async (req, res) => {
  */
 const forgotPassword = asyncHandler(async (req, res) => {
   const normalizedEmail = req.body.email.toLowerCase();
+
+  if (isEmailOtpDisabledOnHost()) {
+    throw new ApiError(
+      503,
+      "Password reset emails are unavailable on Render free tier because outbound SMTP is blocked. Please sign in or reset from the local app.",
+      "SMTP_UNAVAILABLE"
+    );
+  }
+
   const userRes = await query(
     `SELECT id, full_name, email FROM users WHERE LOWER(email) = $1 LIMIT 1`,
     [normalizedEmail]
@@ -389,6 +427,17 @@ const resetPassword = asyncHandler(async (req, res) => {
  * Authenticated Change Password Step 1: Send 6-digit OTP to req.user.email.
  */
 const sendChangePasswordOtp = asyncHandler(async (req, res) => {
+  if (isEmailOtpDisabledOnHost()) {
+    return res.json({
+      success: true,
+      data: {
+        otpRequired: false,
+        email: req.user.email,
+      },
+      message: "Email OTP is disabled on this host. Enter your current password to change it directly.",
+    });
+  }
+
   const otpInfo = await createAndSendOtp({
     email: req.user.email,
     purpose: "change_password",
@@ -427,12 +476,14 @@ const changePasswordWithOtp = asyncHandler(async (req, res) => {
     throw ApiError.unauthorized("Your current password is incorrect.");
   }
 
-  // Verify OTP only after current password matches so typos don't burn the OTP
-  await verifyOtp({
-    email: user.email,
-    purpose: "change_password",
-    otp,
-  });
+  // Verify OTP when email OTP is active on this host (always enforced locally)
+  if (!isEmailOtpDisabledOnHost()) {
+    await verifyOtp({
+      email: user.email,
+      purpose: "change_password",
+      otp,
+    });
+  }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
   await query(

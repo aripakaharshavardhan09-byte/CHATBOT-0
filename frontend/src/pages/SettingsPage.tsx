@@ -35,8 +35,9 @@ export function SettingsPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Change Password with Email OTP state
+  // Change Password (with Email OTP when SMTP is available)
   const [otpSent, setOtpSent] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(true);
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -85,8 +86,12 @@ export function SettingsPage() {
     setPwdSuccess(null);
     try {
       const res = await api.post("/auth/change-password/send-otp");
+      const reqOtp = res.data?.data?.otpRequired !== false;
+      setOtpRequired(reqOtp);
       setOtpSent(true);
-      setOtpCooldown(res.data?.data?.cooldownSeconds || 60);
+      if (reqOtp) {
+        setOtpCooldown(res.data?.data?.cooldownSeconds || 60);
+      }
       setOtpCode("");
       setPwdSuccess(res.data?.message || `Verification code sent to ${user?.email}.`);
     } catch (err) {
@@ -100,7 +105,7 @@ export function SettingsPage() {
     e.preventDefault();
     setPwdError(null);
     setPwdSuccess(null);
-    if (otpCode.length !== 6) {
+    if (otpRequired && otpCode.length !== 6) {
       setPwdError("Please enter the 6-digit OTP sent to your email.");
       return;
     }
@@ -112,7 +117,7 @@ export function SettingsPage() {
     try {
       const res = await api.post("/auth/change-password", {
         currentPassword,
-        otp: otpCode,
+        ...(otpRequired ? { otp: otpCode } : {}),
         newPassword,
         confirmPassword,
       });
@@ -287,15 +292,17 @@ export function SettingsPage() {
 
             {otpSent && (
               <form onSubmit={handleChangePassword} className="space-y-4 pt-1">
-                <div className="space-y-2">
-                  <Label>6-Digit Verification Code</Label>
-                  <OtpInput
-                    value={otpCode}
-                    onChange={setOtpCode}
-                    disabled={changingPwd}
-                    className="justify-start"
-                  />
-                </div>
+                {otpRequired && (
+                  <div className="space-y-2">
+                    <Label>6-Digit Verification Code</Label>
+                    <OtpInput
+                      value={otpCode}
+                      onChange={setOtpCode}
+                      disabled={changingPwd}
+                      className="justify-start"
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5 sm:col-span-2">
@@ -331,7 +338,10 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                <Button type="submit" disabled={changingPwd || otpCode.length !== 6}>
+                <Button
+                  type="submit"
+                  disabled={changingPwd || (otpRequired && otpCode.length !== 6)}
+                >
                   {changingPwd && <Loader2 className="h-4 w-4 animate-spin" />}
                   Update Password
                 </Button>

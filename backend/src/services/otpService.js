@@ -82,20 +82,13 @@ async function createAndSendOtp({ email, purpose, fullName, payload = null, skip
       `DELETE FROM email_otps WHERE LOWER(email) = $1 AND purpose = $2 AND otp_hash = $3`,
       [normalizedEmail, purpose, otpHash]
     ).catch(() => {});
-    const errDetail = String(
-      err.response?.data?.message || err.response?.data?.error || err.message || ""
+    const errDetail = String(err.message || "");
+    console.error(`[SMTP] Failed sending ${purpose} OTP to ${normalizedEmail}: ${errDetail}`);
+    throw new ApiError(
+      502,
+      "Unable to send verification email right now. Please try again later.",
+      "EMAIL_SEND_FAILED"
     );
-    console.error(`[EMAIL] Failed sending ${purpose} OTP to ${normalizedEmail}: ${errDetail}`);
-    const isRenderSmtpBlocked =
-      process.env.RENDER === "true" &&
-      !process.env.BREVO_API_KEY &&
-      /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|Greeting never received/i.test(
-        errDetail
-      );
-    const friendlyMsg = isRenderSmtpBlocked
-      ? "Render blocks outbound SMTP ports (587/465). Add BREVO_API_KEY and BREVO_SENDER_EMAIL in Render Environment Variables to deliver OTP emails over HTTPS."
-      : "Unable to send verification email right now. Please check your email address and try again.";
-    throw new ApiError(502, friendlyMsg, "EMAIL_SEND_FAILED");
   }
 
   return {

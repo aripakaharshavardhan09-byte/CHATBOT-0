@@ -106,17 +106,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [refreshSettings]
   );
 
-  const register = useCallback(async (input: RegisterInput): Promise<RegisterOtpResponse> => {
-    const res = await api.post("/auth/register", input);
-    const data = res.data?.data || {};
-    return {
-      requiresOtp: Boolean(data.requiresOtp),
-      email: data.email || input.email,
-      expiresInSeconds: data.expiresInSeconds || 600,
-      cooldownSeconds: data.cooldownSeconds || 60,
-      message: res.data?.message || "Verification code sent to your email.",
-    };
-  }, []);
+  const register = useCallback(
+    async (input: RegisterInput): Promise<RegisterOtpResponse> => {
+      const res = await api.post("/auth/register", input);
+      const data = res.data?.data || {};
+      const requiresOtp = Boolean(data.requiresOtp);
+
+      if (!requiresOtp && data.accessToken && data.user) {
+        setAccessToken(data.accessToken);
+        setUser(data.user);
+        await refreshSettings();
+      }
+
+      return {
+        requiresOtp,
+        email: data.email || data.user?.email || input.email,
+        expiresInSeconds: data.expiresInSeconds || 600,
+        cooldownSeconds: data.cooldownSeconds || 60,
+        message: res.data?.message || "Account created successfully!",
+      };
+    },
+    [refreshSettings]
+  );
 
   const verifyRegisterOtp = useCallback(
     async (input: { email: string; otp: string }) => {

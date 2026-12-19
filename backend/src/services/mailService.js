@@ -1,15 +1,10 @@
 const nodemailer = require("nodemailer");
-const axios = require("axios");
 const { env } = require("../config/env");
 
 let smtpTransporters = [];
 
-function isBrevoConfigured() {
-  return Boolean(process.env.BREVO_API_KEY);
-}
-
 function isSmtpConfigured() {
-  return isBrevoConfigured() || Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
+  return Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
 }
 
 function getSmtpTransporters() {
@@ -127,33 +122,7 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
     "— CHATBOT +",
   ].join("\n");
 
-  // 1. Optional HTTPS email provider: Brevo API (free 300/day, sends to ANY email using verified Gmail sender — no domain needed!)
-  if (isBrevoConfigured()) {
-    const senderEmail = process.env.BREVO_SENDER_EMAIL || env.smtp.user || "noreply@chatbotplus.local";
-    const senderName = process.env.BREVO_SENDER_NAME || "CHATBOT +";
-    const res = await axios.post(
-      "https://api.brevo.com/v3/smtp/email",
-      {
-        sender: { name: senderName, email: senderEmail },
-        to: [{ email: to, name: fullName || to }],
-        subject: meta.subject,
-        htmlContent: html,
-        textContent: text,
-      },
-      {
-        headers: {
-          "api-key": process.env.BREVO_API_KEY,
-          "Content-Type": "application/json",
-          accept: "application/json",
-        },
-        timeout: 10000,
-      }
-    );
-    console.info(`[EMAIL] Sent ${purpose} OTP to ${to} via Brevo | id=${res.data?.messageId}`);
-    return { sent: true, mode: "brevo", messageId: res.data?.messageId };
-  }
-
-  // 2. SMTP with strict timeouts and automatic 587 <-> 465 fallback
+  // SMTP with strict timeouts and automatic 587 <-> 465 fallback
   const transports = getSmtpTransporters();
   if (transports.length === 0) {
     if (!env.isProd && env.nodeEnv !== "test") {

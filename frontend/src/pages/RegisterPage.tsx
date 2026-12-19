@@ -70,6 +70,10 @@ export function RegisterPage() {
     setInfoMsg(null);
     try {
       const resp = await registerUser(data);
+      if (!resp.requiresOtp) {
+        navigate("/", { replace: true });
+        return;
+      }
       setPendingEmail(resp.email);
       setCooldown(resp.cooldownSeconds || 60);
       setOtp("");
@@ -132,7 +136,7 @@ export function RegisterPage() {
               <CardHeader className="space-y-1">
                 <CardTitle className="text-xl">Create your CHATBOT + account</CardTitle>
                 <CardDescription>
-                  We'll send a 6-digit OTP code to verify your email address.
+                  Create your private workspace for documents and AI chat.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -218,7 +222,7 @@ export function RegisterPage() {
 
                   <Button type="submit" className="w-full" disabled={isSubmitting}>
                     {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Send Verification Code
+                    Create Account
                   </Button>
                 </form>
 
