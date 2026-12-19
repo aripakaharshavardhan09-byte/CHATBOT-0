@@ -35,18 +35,24 @@ function createApp() {
     .map((o) => o.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin)) return callback(null, true);
-        return callback(new Error("CORS origin not allowed"));
-      },
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    const host = req.headers.host;
+    const sameOriginHttp = host ? `http://${host}` : "";
+    const sameOriginHttps = host ? `https://${host}` : "";
+    const isAllowed =
+      !origin ||
+      allowedOrigins.includes(origin) ||
+      origin === sameOriginHttp ||
+      origin === sameOriginHttps;
+
+    return cors({
+      origin: isAllowed ? origin || true : false,
       credentials: true,
       methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
-    })
-  );
+    })(req, res, next);
+  });
 
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));

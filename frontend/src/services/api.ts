@@ -1,8 +1,23 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.PROD ? "/api" : "http://localhost:5001/api");
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_URL || "").trim();
+  const isRemoteHost =
+    typeof window !== "undefined" &&
+    !["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+  // Guard against accidentally baking localhost API URLs into a deployed Render/cloud bundle
+  if (isRemoteHost) {
+    if (!configured || /localhost|127\.0\.0\.1/i.test(configured)) {
+      return "/api";
+    }
+    return configured;
+  }
+
+  return configured || (import.meta.env.PROD ? "/api" : "http://localhost:5001/api");
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 // Access token kept strictly in memory (never written to localStorage to reduce XSS exposure).
 // Refresh token is kept in an HTTP-only cookie managed by the backend.
