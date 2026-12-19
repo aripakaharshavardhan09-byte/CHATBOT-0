@@ -1,7 +1,8 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:5001/api");
 
 // Access token kept strictly in memory (never written to localStorage to reduce XSS exposure).
 // Refresh token is kept in an HTTP-only cookie managed by the backend.

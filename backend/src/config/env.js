@@ -15,7 +15,7 @@ const toFloat = (val, fallback) => {
 
 const env = {
   nodeEnv: process.env.NODE_ENV || "development",
-  isProd: process.env.NODE_ENV === "production",
+  isProd: process.env.NODE_ENV === "production" || process.env.RENDER === "true",
   port: toInt(process.env.PORT, 5001),
   frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
   databaseUrl: process.env.DATABASE_URL || "",

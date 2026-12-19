@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -22,11 +24,14 @@ function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: "cross-origin" },
+      contentSecurityPolicy: false,
     })
   );
 
-  const allowedOrigins = env.frontendUrl
-    .split(",")
+  const allowedOrigins = [
+    ...env.frontendUrl.split(","),
+    process.env.RENDER_EXTERNAL_URL || "",
+  ]
     .map((o) => o.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
@@ -54,18 +59,29 @@ function createApp() {
 
   app.use("/api", apiLimiter);
 
-  app.get("/", (req, res) => {
-    res.json({
-      name: "CHATBOT + API",
-      status: "running",
-      health: "/api/health",
-    });
-  });
-
   app.use("/api", systemRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/documents", documentRoutes);
   app.use("/api/chat", chatRoutes);
+
+  // Serve built React SPA when frontend/dist exists (Render / single-service production)
+  const frontendDist = path.resolve(__dirname, "../../frontend/dist");
+  const indexHtml = path.join(frontendDist, "index.html");
+  if (fs.existsSync(indexHtml)) {
+    app.use(express.static(frontendDist));
+    app.get("*", (req, res, next) => {
+      if (req.path.startsWith("/api")) return next();
+      return res.sendFile(indexHtml);
+    });
+  } else {
+    app.get("/", (req, res) => {
+      res.json({
+        name: "CHATBOT + API",
+        status: "running",
+        health: "/api/health",
+      });
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);
