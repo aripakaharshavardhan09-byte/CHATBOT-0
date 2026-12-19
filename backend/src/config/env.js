@@ -40,13 +40,13 @@ const env = {
   ragTopK: toInt(process.env.RAG_TOP_K, 8),
   ragMinScore: toFloat(process.env.RAG_MIN_SCORE, 0.25),
   smtp: {
-    host: process.env.SMTP_HOST || "",
+    host: (process.env.SMTP_HOST || "").trim().replace(/^smtp\.google\.com$/i, "smtp.gmail.com"),
     port: toInt(process.env.SMTP_PORT, 587),
-    user: process.env.SMTP_USER || process.env.SMTP_USERNAME || "",
+    user: (process.env.SMTP_USER || process.env.SMTP_USERNAME || "").trim(),
     pass: (process.env.SMTP_PASS || process.env.SMTP_PASSWORD || "").replace(/\s+/g, ""),
     from:
       process.env.SMTP_FROM ||
-      `CHATBOT + <${process.env.SMTP_USER || process.env.SMTP_USERNAME || "noreply@chatbotplus.local"}>`,
+      `CHATBOT + <${(process.env.SMTP_USER || process.env.SMTP_USERNAME || "noreply@chatbotplus.local").trim()}>`,
   },
 };
 

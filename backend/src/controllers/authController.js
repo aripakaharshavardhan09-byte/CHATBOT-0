@@ -14,9 +14,10 @@ const {
 const { createAndSendOtp, verifyOtp } = require("../services/otpService");
 
 function isEmailOtpDisabledOnHost() {
+  // Set FORCE_EMAIL_OTP=true on paid Render / VPS / hosts where outbound SMTP 587/465 is open.
+  if (process.env.FORCE_EMAIL_OTP === "true") return false;
   // Render free tier blocks outbound SMTP ports 25/465/587 at the firewall level.
-  // Allow instant direct registration there without requiring third-party email APIs,
-  // while keeping full 6-digit Gmail OTP verification enabled locally.
+  // Allow direct registration there, while keeping full 6-digit Gmail SMTP OTP enabled locally.
   return process.env.DISABLE_EMAIL_OTP === "true" || process.env.RENDER === "true";
 }
 
