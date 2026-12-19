@@ -32,9 +32,9 @@ function getSmtpTransporters() {
         user: env.smtp.user,
         pass: env.smtp.pass,
       },
-      connectionTimeout: 8000,
-      greetingTimeout: 8000,
-      socketTimeout: 12000,
+      connectionTimeout: process.env.RENDER === "true" ? 4500 : 8000,
+      greetingTimeout: process.env.RENDER === "true" ? 4500 : 8000,
+      socketTimeout: process.env.RENDER === "true" ? 6000 : 12000,
     }),
   }));
   return smtpTransporters;

@@ -48,8 +48,9 @@ function errorHandler(err, req, res, next) {
   }
 
   if (statusCode >= 500) {
-    console.error(`[ERROR] ${req.method} ${req.originalUrl} -> ${statusCode}: ${err.message}`);
-    if (env.isProd) {
+    console.error(`[ERROR] ${req.method} ${req.originalUrl} -> ${statusCode} (${code}): ${err.message}`);
+    const isSafeOperational = Boolean(err.isOperational) || code === "DATABASE_UNAVAILABLE";
+    if (env.isProd && !isSafeOperational) {
       message = "An unexpected server error occurred.";
       details = undefined;
     }

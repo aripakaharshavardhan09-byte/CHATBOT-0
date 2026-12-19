@@ -83,11 +83,16 @@ async function createAndSendOtp({ email, purpose, fullName, payload = null, skip
       [normalizedEmail, purpose, otpHash]
     ).catch(() => {});
     console.error(`[SMTP] Failed sending ${purpose} OTP to ${normalizedEmail}: ${err.message}`);
-    throw new ApiError(
-      502,
-      "Unable to send verification email right now. Please check your email address and try again.",
-      "EMAIL_SEND_FAILED"
-    );
+    const isRenderSmtpBlocked =
+      process.env.RENDER === "true" &&
+      !process.env.RESEND_API_KEY &&
+      /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|Greeting never received/i.test(
+        String(err.message || "")
+      );
+    const friendlyMsg = isRenderSmtpBlocked
+      ? "Render blocks outbound SMTP ports (587/465). Add a free RESEND_API_KEY in Render Environment Variables to deliver OTP emails over HTTPS."
+      : "Unable to send verification email right now. Please check your email address and try again.";
+    throw new ApiError(502, friendlyMsg, "EMAIL_SEND_FAILED");
   }
 
   return {
