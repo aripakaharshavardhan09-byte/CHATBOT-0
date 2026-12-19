@@ -5,7 +5,7 @@ const isProduction =
 
 if (isProduction) {
   console.log("[START] Production mode detected -> starting CHATBOT + server (API + Frontend SPA)");
-  const child = spawn("node", ["backend/src/server.js"], {
+  const child = spawn(process.execPath, ["backend/src/server.js"], {
     stdio: "inherit",
     env: process.env,
   });
@@ -14,25 +14,25 @@ if (isProduction) {
   process.on("SIGINT", () => child.kill("SIGINT"));
 } else {
   console.log("[START] Development mode -> starting BACKEND, FRONTEND, and AI Service");
-  const child = spawn(
-    "npx",
+  const { concurrently } = require("concurrently");
+  const { result } = concurrently(
     [
-      "concurrently",
-      "-n",
-      "BACKEND,FRONTEND,AI",
-      "-c",
-      "blue,green,magenta",
-      "npm --prefix backend start",
-      "npm --prefix frontend run dev",
-      "cd ai-service && .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001",
+      { command: "npm --prefix backend start", name: "BACKEND", prefixColor: "blue" },
+      { command: "npm --prefix frontend run dev", name: "FRONTEND", prefixColor: "green" },
+      {
+        command:
+          "cd ai-service && .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001",
+        name: "AI",
+        prefixColor: "magenta",
+      },
     ],
     {
-      stdio: "inherit",
-      shell: true,
-      env: process.env,
+      killOthers: ["failure", "success"],
+      restartTries: 0,
     }
   );
-  child.on("exit", (code) => process.exit(code ?? 0));
-  process.on("SIGTERM", () => child.kill("SIGTERM"));
-  process.on("SIGINT", () => child.kill("SIGINT"));
+  result.then(
+    () => process.exit(0),
+    () => process.exit(1)
+  );
 }
