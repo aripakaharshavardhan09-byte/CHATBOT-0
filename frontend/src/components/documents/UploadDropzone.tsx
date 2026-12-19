@@ -1,0 +1,198 @@
+import { useCallback, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, FileUp, Loader2, UploadCloud } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { api } from "@/services/api";
+import { cn } from "@/utils/cn";
+import { extractErrorMessage, formatBytes } from "@/utils/format";
+import type { DocumentItem } from "@/types";
+
+interface UploadDropzoneProps {
+  maxSizeMb?: number;
+  maxPages?: number;
+  onUploaded: (docs: DocumentItem[]) => void;
+  compact?: boolean;
+}
+
+export function UploadDropzone({
+  maxSizeMb = 100,
+  maxPages = 200,
+  onUploaded,
+  compact = false,
+}: UploadDropzoneProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [queuedNames, setQueuedNames] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
+
+  const handleFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const incoming = Array.from(fileList);
+      if (!incoming.length) return;
+
+      const valid: File[] = [];
+      const localErrors: string[] = [];
+
+      for (const file of incoming) {
+        const lower = file.name.toLowerCase();
+        if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
+          localErrors.push(`${file.name}: Only PDF and DOCX files are supported.`);
+          continue;
+        }
+        if (file.size > maxSizeMb * 1024 * 1024) {
+          localErrors.push(`${file.name}: Exceeds ${maxSizeMb} MB limit (${formatBytes(file.size)}).`);
+          continue;
+        }
+        valid.push(file);
+      }
+
+      if (!valid.length) {
+        setFeedback({ type: "error", message: localErrors.join(" ") });
+        return;
+      }
+
+      setUploading(true);
+      setProgress(0);
+      setQueuedNames(valid.map((f) => `${f.name} (${formatBytes(f.size)})`));
+      setFeedback(null);
+
+      const formData = new FormData();
+      valid.forEach((f) => formData.append("files", f));
+
+      try {
+        const res = await api.post("/documents/upload", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+          onUploadProgress(evt) {
+            if (evt.total) {
+              setProgress(Math.round((evt.loaded / evt.total) * 100));
+            }
+          },
+        });
+
+        const uploaded: DocumentItem[] = res.data?.data?.documents || [];
+        const duplicates: Array<{ fileName: string }> = res.data?.data?.duplicates || [];
+        const rejected: Array<{ fileName: string; reason: string }> = res.data?.data?.rejected || [];
+
+        if (uploaded.length) {
+          onUploaded(uploaded);
+        }
+
+        const parts: string[] = [];
+        if (uploaded.length) parts.push(`Uploaded ${uploaded.length} document(s). Processing started.`);
+        if (duplicates.length)
+          parts.push(`Skipped duplicate(s): ${duplicates.map((d) => d.fileName).join(", ")}.`);
+        if (rejected.length)
+          parts.push(`Rejected: ${rejected.map((r) => `${r.fileName} (${r.reason})`).join(", ")}.`);
+        if (localErrors.length) parts.push(localErrors.join(" "));
+
+        setFeedback({
+          type: rejected.length || localErrors.length ? "warning" : duplicates.length && !uploaded.length ? "warning" : "success",
+          message: parts.join(" "),
+        });
+      } catch (err) {
+        setFeedback({
+          type: "error",
+          message: extractErrorMessage(err, "Upload failed. Please try again."),
+        });
+      } finally {
+        setUploading(false);
+        setQueuedNames([]);
+        if (inputRef.current) inputRef.current.value = "";
+      }
+    },
+    [maxSizeMb, onUploaded]
+  );
+
+  return (
+    <div className="space-y-3">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+        }}
+        onClick={() => !uploading && inputRef.current?.click()}
+        className={cn(
+          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed transition-colors",
+          compact ? "px-4 py-6" : "px-6 py-10",
+          dragging
+            ? "border-primary bg-accent/60"
+            : "border-border bg-card hover:border-primary/50 hover:bg-accent/25",
+          uploading && "pointer-events-none opacity-80"
+        )}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          multiple
+          className="hidden"
+          onChange={(e) => e.target.files && handleFiles(e.target.files)}
+        />
+
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-primary">
+          {uploading ? (
+            <Loader2 className="h-6 w-6 animate-spin" />
+          ) : (
+            <UploadCloud className="h-6 w-6" />
+          )}
+        </div>
+
+        <p className="mt-3 text-sm font-semibold text-foreground">
+          {uploading ? "Uploading documents..." : "Drag & drop PDF or DOCX files here"}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Supports up to {maxPages} pages · Max {maxSizeMb} MB per file · Multiple uploads supported
+        </p>
+
+        {!uploading && (
+          <Button type="button" size="sm" variant="outline" className="mt-4">
+            <FileUp className="h-3.5 w-3.5" />
+            Browse Files
+          </Button>
+        )}
+
+        {uploading && (
+          <div className="mt-4 w-full max-w-md space-y-2">
+            <Progress value={progress} />
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="truncate">{queuedNames.join(", ")}</span>
+              <span className="font-mono font-medium">{progress}%</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {feedback && (
+        <div
+          className={cn(
+            "flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
+            feedback.type === "success" &&
+              "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+            feedback.type === "warning" &&
+              "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
+            feedback.type === "error" &&
+              "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          )}
+        >
+          {feedback.type === "success" ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <span className="leading-relaxed">{feedback.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}

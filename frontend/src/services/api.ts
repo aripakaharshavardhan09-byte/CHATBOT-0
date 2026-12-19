@@ -1,0 +1,81 @@
+import axios, { type InternalAxiosRequestConfig } from "axios";
+
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+
+// Access token kept strictly in memory (never written to localStorage to reduce XSS exposure).
+// Refresh token is kept in an HTTP-only cookie managed by the backend.
+let inMemoryAccessToken: string | null = null;
+
+export function setAccessToken(token: string | null) {
+  inMemoryAccessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
+export const api = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (inMemoryAccessToken && config.headers) {
+    config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
+  }
+  return config;
+});
+
+let refreshPromise: Promise<string | null> | null = null;
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
+      .then((res) => {
+        const nextToken = res.data?.data?.accessToken || null;
+        setAccessToken(nextToken);
+        return nextToken;
+      })
+      .catch(() => {
+        setAccessToken(null);
+        return null;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+let onAuthExpired: (() => void) | null = null;
+export function setAuthExpiredHandler(fn: () => void) {
+  onAuthExpired = fn;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const status = error.response?.status;
+    const isAuthRoute =
+      original?.url?.includes("/auth/login") ||
+      original?.url?.includes("/auth/register") ||
+      original?.url?.includes("/auth/refresh");
+
+    if (status === 401 && !original?._retry && !isAuthRoute) {
+      original._retry = true;
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        original.headers.Authorization = `Bearer ${newToken}`;
+        return api(original);
+      }
+      if (onAuthExpired) onAuthExpired();
+    }
+    return Promise.reject(error);
+  }
+);

@@ -1,0 +1,17 @@
+{
+  "name": "chatbot-plus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CHATBOT + — Multi-User AI Chatbot & RAG Workspace (React + Express + NeonDB pgvector + FastAPI)",
+  "scripts": {
+    "start": "concurrently -n BACKEND,FRONTEND,AI -c blue,green,magenta \"npm --prefix backend start\" \"npm --prefix frontend run dev\" \"cd ai-service && .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001\"",
+    "dev": "concurrently -n BACKEND,FRONTEND,AI -c blue,green,magenta \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\" \"cd ai-service && .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001\"",
+    "start:web": "concurrently -n BACKEND,FRONTEND -c blue,green \"npm --prefix backend start\" \"npm --prefix frontend run dev\"",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix backend test",
+    "db:init": "npm --prefix backend run db:init"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
