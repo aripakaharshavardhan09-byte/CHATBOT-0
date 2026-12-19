@@ -165,22 +165,26 @@ const deleteConversation = asyncHandler(async (req, res) => {
 
 const getConversationMessages = asyncHandler(async (req, res) => {
   assertValidUUID(req.params.id);
-  const convRes = await query(
-    `SELECT * FROM conversations WHERE id = $1::uuid AND user_id = $2::uuid`,
-    [req.params.id, req.userId]
-  );
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
+
+  // Run conversation ownership check & message fetch in parallel for ~2x lower latency
+  const [convRes, msgRes] = await Promise.all([
+    query(`SELECT * FROM conversations WHERE id = $1::uuid AND user_id = $2::uuid`, [
+      req.params.id,
+      req.userId,
+    ]),
+    query(
+      `SELECT * FROM messages
+       WHERE user_id = $1::uuid AND conversation_id = $2::uuid
+       ORDER BY created_at ASC
+       LIMIT $3`,
+      [req.userId, req.params.id, limit]
+    ),
+  ]);
+
   if (convRes.rows.length === 0) {
     throw ApiError.notFound("Conversation not found.");
   }
-
-  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
-  const msgRes = await query(
-    `SELECT * FROM messages
-     WHERE user_id = $1::uuid AND conversation_id = $2::uuid
-     ORDER BY created_at ASC
-     LIMIT $3`,
-    [req.userId, req.params.id, limit]
-  );
 
   res.json({
     success: true,

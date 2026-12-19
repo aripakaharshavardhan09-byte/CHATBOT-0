@@ -76,7 +76,7 @@ async function retrieveRelevantChunks({
       minScore,
       enableRerank,
     },
-    { timeout: 30000 }
+    { timeout: 4500 }
   );
   return res.data;
 }

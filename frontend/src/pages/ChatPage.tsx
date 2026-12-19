@@ -19,7 +19,13 @@ import { useChatStream } from "@/hooks/useChatStream";
 import { api } from "@/services/api";
 import { extractErrorMessage, isProcessingActive } from "@/utils/format";
 import type { WorkspaceOutletContext } from "@/layouts/AppLayout";
-import type { ChatMode, Citation, DocumentItem, MessageItem } from "@/types";
+import type { ChatMode, Citation, ConversationItem, DocumentItem, MessageItem } from "@/types";
+
+// Instant in-memory chat cache (synced live with NeonDB on every open/send)
+const chatHistoryCache = new Map<
+  string,
+  { conversation: ConversationItem; messages: MessageItem[] }
+>();
 
 export function ChatPage() {
   const { user, settings } = useAuth();
@@ -83,11 +89,12 @@ export function ChatPage() {
     }
   }, [docParam]);
 
-  // Load messages when URL conversation ID changes
+  // Load messages smoothly when URL conversation ID changes (instant from cache + live NeonDB sync)
   useEffect(() => {
     if (!convParam) {
       setActiveConversationId(null);
       setMessages([]);
+      setLoadingConv(false);
       setHeaderTitle("New Chat");
       if (!docParam) {
         setSelectedDocIds([]);
@@ -96,38 +103,50 @@ export function ChatPage() {
       return;
     }
 
-    if (convParam === activeConversationId && messages.length > 0) return;
-
     let active = true;
-    setLoadingConv(true);
     setError(null);
     setActiveConversationId(convParam);
+
+    const cached = chatHistoryCache.get(convParam);
+    if (cached) {
+      setMessages(cached.messages);
+      setHeaderTitle(cached.conversation.title);
+      setMode(cached.conversation.mode || "normal");
+      setSelectedDocIds(cached.conversation.selectedDocumentIds || []);
+      setLoadingConv(false);
+    } else {
+      setMessages([]);
+      setLoadingConv(true);
+    }
 
     api
       .get(`/chat/conversations/${convParam}/messages`)
       .then((res) => {
         if (!active) return;
-        const conv = res.data?.data?.conversation;
+        const conv: ConversationItem | undefined = res.data?.data?.conversation;
         const msgs: MessageItem[] = res.data?.data?.messages || [];
-        setMessages(msgs);
         if (conv) {
+          chatHistoryCache.set(convParam, { conversation: conv, messages: msgs });
           setHeaderTitle(conv.title);
           setMode(conv.mode || "normal");
           setSelectedDocIds(conv.selectedDocumentIds || []);
         }
+        setMessages(msgs);
       })
       .catch((err) => {
         if (!active) return;
         const status = (err as { response?: { status?: number } })?.response?.status;
         if (status === 404) {
-          // Deleted or stale conversation link — return cleanly to a fresh chat screen
+          chatHistoryCache.delete(convParam);
           setActiveConversationId(null);
           setHeaderTitle("New Chat");
           setMessages([]);
           setSearchParams({}, { replace: true });
           return;
         }
-        setError(extractErrorMessage(err, "Failed to load conversation."));
+        if (!cached) {
+          setError(extractErrorMessage(err, "Failed to load conversation."));
+        }
       })
       .finally(() => {
         if (active) setLoadingConv(false);
@@ -267,9 +286,16 @@ export function ChatPage() {
           onDone(done) {
             setStreamStatus(null);
             upsertConversation(done.conversation);
-            setMessages((prev) =>
-              prev.map((m) => (m.id === tempAssistantId ? done.assistantMessage : m))
-            );
+            setMessages((prev) => {
+              const updated = prev.map((m) =>
+                m.id === tempAssistantId ? done.assistantMessage : m
+              );
+              chatHistoryCache.set(done.conversation.id, {
+                conversation: done.conversation,
+                messages: updated,
+              });
+              return updated;
+            });
           },
           onError(errMsg) {
             setStreamStatus(null);

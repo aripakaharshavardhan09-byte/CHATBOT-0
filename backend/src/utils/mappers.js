@@ -7,7 +7,7 @@ function mapUser(row) {
     email: row.email,
     emailVerified: row.email_verified !== false,
     preferences: row.preferences || {
-      theme: "light",
+      theme: "dark",
       defaultMode: "normal",
       preferredModel: "",
     },

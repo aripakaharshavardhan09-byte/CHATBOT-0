@@ -82,30 +82,27 @@ const uploadDocuments = asyncHandler(async (req, res) => {
         continue;
       }
 
-      const stored = await storeUploadedFile({
-        tempFilePath: file.path,
-        userId: req.userId,
-        fileType,
-      });
+      const crypto = require("crypto");
+      const docId = crypto.randomUUID();
+      const key = `${req.userId}/${crypto.randomUUID()}.${fileType}`;
 
       const inserted = await query(
         `INSERT INTO documents
-           (user_id, original_file_name, file_type, mime_type, file_size, file_hash,
+           (id, user_id, original_file_name, file_type, mime_type, file_size, file_hash,
             storage_driver, storage_key, processing_status, processing_progress, processing_message)
-         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, 'queued', 2, 'Upload complete. Preparing extraction...')
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'postgres', $8, 'queued', 2, 'Saving file to database...')
          RETURNING *`,
-        [
-          req.userId,
-          safeName,
-          fileType,
-          file.mimetype || "",
-          file.size,
-          fileHash,
-          stored.storageDriver,
-          stored.storageKey,
-        ]
+        [docId, req.userId, safeName, fileType, file.mimetype || "", file.size, fileHash, key]
       );
       const doc = inserted.rows[0];
+
+      await storeUploadedFile({
+        tempFilePath: file.path,
+        userId: req.userId,
+        fileType,
+        documentId: doc.id,
+        mimeType: file.mimetype || "",
+      });
 
       try {
         await dispatchDocumentProcessing(doc);

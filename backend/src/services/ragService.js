@@ -1,6 +1,8 @@
 const { query } = require("../config/db");
+const { env } = require("../config/env");
 const ApiError = require("../utils/ApiError");
 const { retrieveRelevantChunks } = require("./aiServiceClient");
+const { retrieveChunksFromNeonDB } = require("./nativeRagService");
 
 const ACTIVE_STATUSES = new Set([
   "uploading",
@@ -16,9 +18,15 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function shouldSkipLocalAiService() {
+  return (
+    (process.env.RENDER === "true" || env.isProd) &&
+    (!env.aiServiceUrl || /localhost|127\.0\.0\.1/i.test(env.aiServiceUrl))
+  );
+}
+
 /**
  * Validates that every requested documentId strictly belongs to the authenticated user.
- * Throws 403 if a user attempts to reference another user's document ID.
  */
 async function validateOwnedDocuments(userId, documentIds = []) {
   if (!documentIds || documentIds.length === 0) return [];
@@ -36,11 +44,7 @@ async function validateOwnedDocuments(userId, documentIds = []) {
   return res.rows;
 }
 
-/**
- * ChatGPT-style UX: if a user uploads a PDF/DOCX and sends a question before extraction
- * finishes, wait politely while polling status and emitting live progress updates.
- */
-async function waitForDocumentsReady({ userId, documentIds, onStatus, maxWaitMs = 180000 }) {
+async function waitForDocumentsReady({ userId, documentIds, onStatus, maxWaitMs = 120000 }) {
   const deadline = Date.now() + maxWaitMs;
   let docs = await validateOwnedDocuments(userId, documentIds);
 
@@ -49,24 +53,18 @@ async function waitForDocumentsReady({ userId, documentIds, onStatus, maxWaitMs 
     if (activeDocs.length === 0) {
       return docs;
     }
-
     const first = activeDocs[0];
     const pct = Number(first.processing_progress || 0);
     const label = first.processing_message || `Reading ${first.original_file_name}...`;
     if (onStatus) {
       onStatus(`${label}${pct > 0 ? ` (${pct}%)` : ""}`);
     }
-
-    await sleep(1500);
+    await sleep(1200);
     docs = await validateOwnedDocuments(userId, documentIds);
   }
-
   return docs;
 }
 
-/**
- * Lightweight query rewriting for short follow-up questions so RAG keeps multi-turn context.
- */
 function rewriteQueryWithContext(currentMessage, historyMessages = []) {
   const trimmed = String(currentMessage || "").trim();
   const wordCount = trimmed.split(/\s+/).length;
@@ -123,16 +121,43 @@ async function retrieveContextForChat({
   }
 
   const retrievalQuery = rewriteQueryWithContext(userQuery, historyMessages);
-  const res = await retrieveRelevantChunks({
+  const readyIds = readyDocs.map((d) => d.id);
+
+  // Instant direct NeonDB retrieval on single-service Render (zero ECONNREFUSED latency!)
+  if (!shouldSkipLocalAiService()) {
+    try {
+      const res = await retrieveRelevantChunks({
+        userId,
+        query: retrievalQuery,
+        documentIds: readyIds,
+        topK: 6,
+      });
+      if (Array.isArray(res?.chunks) && res.chunks.length > 0) {
+        return {
+          chunks: res.chunks,
+          retrievalMethod: res.retrievalMethod || "pgvector_search",
+          ownedDocs,
+          readyDocs,
+          failedDocs,
+        };
+      }
+    } catch (aiErr) {
+      console.warn(
+        `[RAG] AI service unreachable (${aiErr.message}); using fast direct NeonDB retrieval.`
+      );
+    }
+  }
+
+  const fallback = await retrieveChunksFromNeonDB({
     userId,
     query: retrievalQuery,
-    documentIds: readyDocs.map((d) => d.id),
+    documentIds: readyIds,
     topK: 6,
   });
 
   return {
-    chunks: res.chunks || [],
-    retrievalMethod: res.retrievalMethod || "pgvector_search",
+    chunks: fallback.chunks || [],
+    retrievalMethod: fallback.retrievalMethod || "neondb_fts",
     ownedDocs,
     readyDocs,
     failedDocs,

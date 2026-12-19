@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified BOOLEAN NOT NULL DEFAULT TRUE,
   password_reset_token_hash TEXT,
   password_reset_expires TIMESTAMPTZ,
-  preferences JSONB NOT NULL DEFAULT '{"theme":"light","defaultMode":"normal","preferredModel":""}'::jsonb,
+  preferences JSONB NOT NULL DEFAULT '{"theme":"dark","defaultMode":"normal","preferredModel":""}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -88,6 +88,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_user_hash ON documents (user_id,
 CREATE INDEX IF NOT EXISTS idx_documents_user_created ON documents (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents (processing_status);
 
+-- 3b. Private document binary storage inside NeonDB (persists across Render restarts)
+CREATE TABLE IF NOT EXISTS document_files (
+  document_id UUID PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content BYTEA NOT NULL,
+  mime_type VARCHAR(160) NOT NULL DEFAULT '',
+  file_size BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_files_user ON document_files (user_id);
+
 -- 4. Extracted page-level previews
 CREATE TABLE IF NOT EXISTS document_pages (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -120,13 +132,14 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   token_count INTEGER NOT NULL DEFAULT 0,
   page_numbers INTEGER[] NOT NULL DEFAULT '{}',
   section_heading TEXT,
-  embedding vector(384) NOT NULL,
+  embedding vector(384),
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_owner_doc ON document_chunks (user_id, document_id, chunk_index);
 CREATE INDEX IF NOT EXISTS idx_chunks_pages_gin ON document_chunks USING gin (page_numbers);
+CREATE INDEX IF NOT EXISTS idx_chunks_text_fts ON document_chunks USING gin (to_tsvector('english', text));
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw ON document_chunks USING hnsw (embedding vector_cosine_ops);
 
 -- 6. Conversations
@@ -162,3 +175,6 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_owner_conv_time ON messages (user_id, conversation_id, created_at ASC);
+
+-- Allow nullable embeddings for chunks extracted via Node.js fallback on single-service deploys
+ALTER TABLE document_chunks ALTER COLUMN embedding DROP NOT NULL;

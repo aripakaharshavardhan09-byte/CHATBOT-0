@@ -10,13 +10,14 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
-const STORAGE_KEY = "chatbot-plus-theme";
+const STORAGE_KEY = "chatbot-plus-theme-v2";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === "undefined") return "light";
+    if (typeof window === "undefined") return "dark";
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === "dark" ? "dark" : "light";
+    // Default strictly to Dark Theme unless user explicitly toggles Light
+    return saved === "light" ? "light" : "dark";
   });
 
   useEffect(() => {
