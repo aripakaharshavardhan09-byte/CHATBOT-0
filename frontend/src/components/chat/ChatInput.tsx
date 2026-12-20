@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { FileText, Loader2, Paperclip, Send, Square, X } from "lucide-react";
+import { BrandCredit } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
 import type { ChatMode, DocumentItem } from "@/types";
@@ -185,13 +186,7 @@ export function ChatInput({
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-muted-foreground/85">
-          {mode === "document"
-            ? "Document Mode: Grounded strictly in your selected document evidence with page citations."
-            : mode === "mixed"
-            ? "Mixed Mode: Clearly separates document facts from additional general knowledge."
-            : "Press Enter to send, Shift + Enter for a new line. Verify important answers."}
-        </p>
+        <BrandCredit className="pt-0.5" />
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { BotMascot } from "@/components/brand/Logo";
+import { BotMascot, BrandWordmark } from "@/components/brand/Logo";
 import { cn } from "@/utils/cn";
 
 export function BotSplashLoader({ label = "Initializing CHATBOT +..." }: { label?: string }) {
@@ -18,11 +18,8 @@ export function BotSplashLoader({ label = "Initializing CHATBOT +..." }: { label
           <div className="absolute inset-2 rounded-full bg-gradient-to-br from-blue-500/15 to-indigo-500/10 blur-sm" />
           <BotMascot size={72} mode="loading" />
         </div>
-        <div className="mt-4 flex items-center gap-1.5 font-display text-lg font-extrabold tracking-tight text-foreground">
-          CHATBOT
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white shadow-sm">
-            +
-          </span>
+        <div className="mt-4">
+          <BrandWordmark size="md" />
         </div>
         <p className="mt-1.5 text-xs font-medium text-muted-foreground">{label}</p>
         <div className="shimmer-track mt-4 h-1.5 w-full rounded-full" />

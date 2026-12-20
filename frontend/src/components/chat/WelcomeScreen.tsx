@@ -1,5 +1,5 @@
 import { BookOpen, Code2, FileSearch, Lightbulb, Sparkles, Upload } from "lucide-react";
-import { BotMascot } from "@/components/brand/Logo";
+import { BotMascot, BrandWordmark } from "@/components/brand/Logo";
 
 const SUGGESTED_PROMPTS = [
   {
@@ -48,11 +48,9 @@ export function WelcomeScreen({
         </div>
       </div>
 
-      <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-        Welcome to{" "}
-        <span className="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 bg-clip-text text-transparent dark:from-blue-400 dark:via-sky-300 dark:to-indigo-400">
-          CHATBOT +
-        </span>
+      <h1 className="flex flex-wrap items-center justify-center gap-2 font-display text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+        <span>Welcome to</span>
+        <BrandWordmark size="xl" />
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
         Your intelligent AI workspace. Ask anything, upload documents, and discover

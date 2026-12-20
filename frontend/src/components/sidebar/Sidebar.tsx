@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { Logo } from "@/components/brand/Logo";
+import { BrandCredit, Logo } from "@/components/brand/Logo";
 import { SearchMotionPill } from "@/components/brand/BotLoader";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -356,6 +356,7 @@ export function Sidebar({
           <LogOut className="h-4 w-4" />
         </Button>
       </div>
+      <BrandCredit compact className="border-t border-border/40 bg-background/20" />
     </aside>
   );
 }

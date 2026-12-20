@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Copy, FileText, Pencil, RefreshCw, User, X } from "lucide-react";
 import { cn } from "@/utils/cn";
-import { BotMascot } from "@/components/brand/Logo";
+import { BotMascot, BrandWordmark } from "@/components/brand/Logo";
 import { InlineBotThinking } from "@/components/brand/BotLoader";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { Button } from "@/components/ui/button";
@@ -141,7 +141,7 @@ export function MessageBubble({
           <BotMascot size={28} mode={isStreaming ? "thinking" : "idle"} />
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground sm:hidden">
-          <span className="font-display text-[13px] font-bold text-foreground">CHATBOT +</span>
+          <BrandWordmark size="xs" />
           {message.mode !== "normal" && (
             <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
               {message.mode === "document" ? "Document RAG" : "Mixed Mode"}
@@ -152,7 +152,7 @@ export function MessageBubble({
 
       <div className="min-w-0 flex-1 space-y-2.5 sm:space-y-3">
         <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
-          <span className="font-display text-[13px] font-bold text-foreground">CHATBOT +</span>
+          <BrandWordmark size="xs" />
           {message.mode !== "normal" && (
             <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
               {message.mode === "document" ? "Document RAG" : "Mixed Mode"}

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
+import { BrandCredit } from "@/components/brand/Logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -392,6 +393,7 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        <BrandCredit className="pb-2" />
       </div>
     </div>
   );

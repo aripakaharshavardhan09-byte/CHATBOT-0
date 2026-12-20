@@ -222,6 +222,135 @@ export function BotMascot({ size = 40, mode = "idle", className }: BotMascotProp
   );
 }
 
+/**
+ * Unified 3D glossy glass bubble "+" badge with a pixel-centered geometric SVG cross.
+ * Used everywhere "CHATBOT +" appears so branding stays identical across the app.
+ */
+export function PlusBubble({
+  size = "md",
+  className,
+}: {
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
+  className?: string;
+}) {
+  const boxClass =
+    size === "xs"
+      ? "h-[16px] w-[16px]"
+      : size === "sm"
+      ? "h-[18px] w-[18px]"
+      : size === "lg"
+      ? "h-8 w-8"
+      : size === "xl"
+      ? "h-9 w-9 sm:h-10 sm:w-10"
+      : "h-[22px] w-[22px]";
+  const iconClass =
+    size === "xs"
+      ? "h-[9.5px] w-[9.5px]"
+      : size === "sm"
+      ? "h-[11px] w-[11px]"
+      : size === "lg"
+      ? "h-[18px] w-[18px]"
+      : size === "xl"
+      ? "h-[20px] w-[20px] sm:h-[22px] sm:w-[22px]"
+      : "h-[13px] w-[13px]";
+
+  return (
+    <span
+      className={cn(
+        "chatbot-plus-bubble relative inline-flex shrink-0 items-center justify-center rounded-full text-white align-middle",
+        boxClass,
+        className
+      )}
+      aria-label="plus"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        className={cn("relative z-10 block drop-shadow-[0_1px_1px_rgba(15,23,42,0.35)]", iconClass)}
+        aria-hidden="true"
+      >
+        <line
+          x1="12"
+          y1="5.5"
+          x2="12"
+          y2="18.5"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <line
+          x1="5.5"
+          y1="12"
+          x2="18.5"
+          y2="12"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * Unified "CHATBOT" + glossy bubble wordmark.
+ */
+export function BrandWordmark({
+  size = "md",
+  className,
+}: {
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
+  className?: string;
+}) {
+  const textClass =
+    size === "xs"
+      ? "text-[13px] gap-1"
+      : size === "sm"
+      ? "text-[14.5px] gap-1.5"
+      : size === "lg"
+      ? "text-[28px] gap-2"
+      : size === "xl"
+      ? "text-3xl sm:text-4xl gap-2"
+      : "text-[17px] gap-1.5";
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center font-display font-extrabold tracking-tight text-foreground leading-none select-none",
+        textClass,
+        className
+      )}
+    >
+      <span>CHATBOT</span>
+      <PlusBubble size={size} />
+    </span>
+  );
+}
+
+export function BrandCredit({
+  compact = false,
+  className,
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <p
+      className={cn(
+        "text-center font-display font-bold uppercase tracking-[0.14em] text-muted-foreground/85 select-none",
+        compact ? "text-[9.5px] py-1.5" : "text-[10.5px] sm:text-[11px]",
+        className
+      )}
+    >
+      DESIGN &amp; DEVELOPED BY{" "}
+      <span className="bg-gradient-to-r from-blue-500 via-sky-400 to-indigo-400 bg-clip-text text-transparent">
+        HARSHA
+      </span>{" "}
+      <span aria-hidden="true">🚀</span>
+    </p>
+  );
+}
+
 export function Logo({
   size = "md",
   showTagline = false,
@@ -234,8 +363,6 @@ export function Logo({
   className?: string;
 }) {
   const mascotPx = size === "sm" ? 30 : size === "lg" ? 64 : 40;
-  const textSize =
-    size === "sm" ? "text-[14.5px]" : size === "lg" ? "text-[28px]" : "text-[17px]";
 
   return (
     <div
@@ -254,58 +381,7 @@ export function Logo({
         <BotMascot size={mascotPx} mode={mode} />
       </div>
       <div className="min-w-0 leading-none">
-        <div
-          className={cn(
-            "flex items-center gap-1.5 font-display font-extrabold tracking-tight text-foreground",
-            textSize
-          )}
-        >
-          <span>CHATBOT</span>
-          <span
-            className={cn(
-              "chatbot-plus-bubble relative inline-flex shrink-0 items-center justify-center rounded-full text-white",
-              size === "sm"
-                ? "h-[18px] w-[18px]"
-                : size === "lg"
-                ? "h-8 w-8"
-                : "h-[22px] w-[22px]"
-            )}
-            aria-label="plus"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              className={cn(
-                "relative z-10 block drop-shadow-[0_1px_1px_rgba(15,23,42,0.35)]",
-                size === "sm"
-                  ? "h-[11px] w-[11px]"
-                  : size === "lg"
-                  ? "h-[18px] w-[18px]"
-                  : "h-[13px] w-[13px]"
-              )}
-              aria-hidden="true"
-            >
-              <line
-                x1="12"
-                y1="5.5"
-                x2="12"
-                y2="18.5"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-              />
-              <line
-                x1="5.5"
-                y1="12"
-                x2="18.5"
-                y2="12"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
-        </div>
+        <BrandWordmark size={size} />
         {showTagline && (
           <p className="mt-1.5 text-xs font-medium tracking-wide text-muted-foreground">
             Your Documents. Your AI. Your Answers.
