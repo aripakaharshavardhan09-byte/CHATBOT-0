@@ -2,14 +2,18 @@ const { query } = require("../config/db");
 const { env } = require("../config/env");
 const { getDBStatus } = require("../config/db");
 const { checkAiServiceHealth } = require("../services/aiServiceClient");
-const { isSmtpConfigured } = require("../services/mailService");
+const { isSmtpConfigured, getEmailDiagnostics } = require("../services/mailService");
 const { AVAILABLE_MODELS } = require("../services/groqService");
 const { mapUser } = require("../utils/mappers");
 const asyncHandler = require("../utils/asyncHandler");
 
 const healthCheck = asyncHandler(async (req, res) => {
   const db = getDBStatus();
-  const aiService = await checkAiServiceHealth();
+  const checkEmail = req.query.checkEmail === "1" || req.query.checkEmail === "true";
+  const [aiService, email] = await Promise.all([
+    checkAiServiceHealth(),
+    getEmailDiagnostics(checkEmail),
+  ]);
 
   res.json({
     success: true,
@@ -20,6 +24,7 @@ const healthCheck = asyncHandler(async (req, res) => {
       database: db,
       groqConfigured: Boolean(env.groqApiKey),
       smtpConfigured: isSmtpConfigured(),
+      email,
       aiService,
     },
   });
@@ -44,7 +49,7 @@ const getSettings = asyncHandler(async (req, res) => {
         chunkOverlapTokens: env.chunkOverlapTokens,
       },
       userPreferences: req.user?.preferences || {
-        theme: "light",
+        theme: "dark",
         defaultMode: "normal",
         preferredModel: env.groqModel,
       },
@@ -54,7 +59,7 @@ const getSettings = asyncHandler(async (req, res) => {
 
 const updatePreferences = asyncHandler(async (req, res) => {
   const current = req.user?.preferences || {
-    theme: "light",
+    theme: "dark",
     defaultMode: "normal",
     preferredModel: "",
   };

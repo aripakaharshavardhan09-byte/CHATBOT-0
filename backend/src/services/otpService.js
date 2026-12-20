@@ -1,7 +1,8 @@
 const crypto = require("crypto");
 const { query } = require("../config/db");
 const ApiError = require("../utils/ApiError");
-const { sendOtpEmail } = require("./mailService");
+const { sendOtpEmail, isGmailScriptConfigured } = require("./mailService");
+const { env } = require("../config/env");
 
 const OTP_EXPIRY_MINUTES = 10;
 const OTP_EXPIRY_SECONDS = OTP_EXPIRY_MINUTES * 60;
@@ -85,8 +86,8 @@ async function createAndSendOtp({ email, purpose, fullName, payload = null, skip
     const errDetail = String(err.response?.data?.error || err.message || "");
     console.error(`[EMAIL] Failed sending ${purpose} OTP to ${normalizedEmail}: ${errDetail}`);
     const isRenderSmtpBlocked =
-      process.env.RENDER === "true" &&
-      !process.env.GMAIL_SCRIPT_URL &&
+      env.isRender &&
+      !isGmailScriptConfigured() &&
       /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|Greeting never received/i.test(
         errDetail
       );

@@ -1,3 +1,4 @@
+const net = require("net");
 const nodemailer = require("nodemailer");
 const axios = require("axios");
 const { env } = require("../config/env");
@@ -5,11 +6,68 @@ const { env } = require("../config/env");
 let smtpTransporters = [];
 
 function isGmailScriptConfigured() {
-  return Boolean((process.env.GMAIL_SCRIPT_URL || "").trim());
+  return /^https:\/\/script\.google\.com\/.+/i.test(env.gmailScript.url);
+}
+
+function isSmtpCredentialsPresent() {
+  return Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
 }
 
 function isSmtpConfigured() {
-  return isGmailScriptConfigured() || Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
+  return isGmailScriptConfigured() || isSmtpCredentialsPresent();
+}
+
+function isEmailOtpActiveOnHost() {
+  if (isGmailScriptConfigured() || env.forceEmailOtp) return true;
+  if (env.disableEmailOtp || env.isRender) return false;
+  return isSmtpCredentialsPresent();
+}
+
+function probeTcpPort(host, port, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (ok, reason) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ host, port, reachable: ok, latencyMs: Date.now() - start, ...(reason ? { reason } : {}) });
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false, "timeout"));
+    socket.once("error", (err) => finish(false, err.code || err.message));
+    socket.connect(port, host);
+  });
+}
+
+async function getEmailDiagnostics(runPortProbe = false) {
+  const base = {
+    configured: isSmtpConfigured(),
+    activeTransport: isGmailScriptConfigured()
+      ? "gmail_script_https"
+      : isSmtpCredentialsPresent()
+      ? "smtp"
+      : "none",
+    gmailScriptConfigured: isGmailScriptConfigured(),
+    gmailScriptUrlSetButInvalid: Boolean(env.gmailScript.url) && !isGmailScriptConfigured(),
+    smtpCredentialsConfigured: isSmtpCredentialsPresent(),
+    smtpHost: env.smtp.host || null,
+    smtpPort: env.smtp.port || 587,
+    renderHost: env.isRender,
+    otpActive: isEmailOtpActiveOnHost(),
+  };
+
+  if (runPortProbe && env.smtp.host) {
+    const [port587, port465] = await Promise.all([
+      probeTcpPort(env.smtp.host, 587),
+      probeTcpPort(env.smtp.host, 465),
+    ]);
+    base.portProbe = { port587, port465 };
+  }
+
+  return base;
 }
 
 function getSmtpTransporters() {
@@ -32,9 +90,9 @@ function getSmtpTransporters() {
         user: env.smtp.user,
         pass: env.smtp.pass,
       },
-      connectionTimeout: process.env.RENDER === "true" ? 4500 : 8000,
-      greetingTimeout: process.env.RENDER === "true" ? 4500 : 8000,
-      socketTimeout: process.env.RENDER === "true" ? 6000 : 12000,
+      connectionTimeout: env.isRender ? 4500 : 8000,
+      greetingTimeout: env.isRender ? 4500 : 8000,
+      socketTimeout: env.isRender ? 6000 : 12000,
     }),
   }));
   return smtpTransporters;
@@ -129,8 +187,8 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
 
   // 1. Free Gmail Apps Script HTTPS Relay (port 443 — works on Render Free Tier using your own Gmail!)
   if (isGmailScriptConfigured()) {
-    const scriptUrl = (process.env.GMAIL_SCRIPT_URL || "").trim();
-    const scriptSecret = (process.env.GMAIL_SCRIPT_SECRET || "").trim();
+    const scriptUrl = env.gmailScript.url;
+    const scriptSecret = env.gmailScript.secret;
     const res = await axios.post(
       scriptUrl,
       {
@@ -188,4 +246,11 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
   throw lastErr || new Error("All SMTP delivery attempts failed.");
 }
 
-module.exports = { isGmailScriptConfigured, isSmtpConfigured, sendOtpEmail };
+module.exports = {
+  isGmailScriptConfigured,
+  isSmtpCredentialsPresent,
+  isSmtpConfigured,
+  isEmailOtpActiveOnHost,
+  getEmailDiagnostics,
+  sendOtpEmail,
+};

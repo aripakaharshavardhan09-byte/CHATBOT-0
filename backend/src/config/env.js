@@ -48,6 +48,13 @@ const env = {
       process.env.SMTP_FROM ||
       `CHATBOT + <${(process.env.SMTP_USER || process.env.SMTP_USERNAME || "noreply@chatbotplus.local").trim()}>`,
   },
+  gmailScript: {
+    url: (process.env.GMAIL_SCRIPT_URL || "").trim().replace(/^['"]|['"]$/g, ""),
+    secret: (process.env.GMAIL_SCRIPT_SECRET || "").trim().replace(/^['"]|['"]$/g, ""),
+  },
+  isRender: process.env.RENDER === "true",
+  forceEmailOtp: process.env.FORCE_EMAIL_OTP === "true",
+  disableEmailOtp: process.env.DISABLE_EMAIL_OTP === "true",
 };
 
 function validateRequiredEnv() {

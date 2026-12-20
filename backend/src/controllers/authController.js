@@ -12,14 +12,10 @@ const {
   getRefreshCookieOptions,
 } = require("../utils/tokens");
 const { createAndSendOtp, verifyOtp } = require("../services/otpService");
-const { isGmailScriptConfigured } = require("../services/mailService");
+const { isEmailOtpActiveOnHost } = require("../services/mailService");
 
 function isEmailOtpDisabledOnHost() {
-  // If Gmail Apps Script HTTPS relay (port 443) or FORCE_EMAIL_OTP=true is configured,
-  // ALWAYS enforce full 6-digit email OTP — even on Render Free Tier!
-  if (isGmailScriptConfigured() || process.env.FORCE_EMAIL_OTP === "true") return false;
-  // Render free tier blocks outbound SMTP ports 25/465/587 at the firewall level.
-  return process.env.DISABLE_EMAIL_OTP === "true" || process.env.RENDER === "true";
+  return !isEmailOtpActiveOnHost();
 }
 
 async function issueSessionTokens(user, req, res, rememberMe = false) {
