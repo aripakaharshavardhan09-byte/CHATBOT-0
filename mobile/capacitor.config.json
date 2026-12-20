@@ -1,0 +1,17 @@
+{
+  "appId": "com.chatbotplus.app",
+  "appName": "CHATBOT +",
+  "webDir": "../frontend/dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0b1120",
+  "server": {
+    "url": "https://chatbot-0-1akf.onrender.com",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0b1120",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

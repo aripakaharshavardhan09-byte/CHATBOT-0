@@ -13,9 +13,12 @@ const {
 } = require("../utils/tokens");
 const { createAndSendOtp, verifyOtp } = require("../services/otpService");
 const { isEmailOtpActiveOnHost } = require("../services/mailService");
+const { env } = require("../config/env");
 
 function isEmailOtpDisabledOnHost() {
-  return !isEmailOtpActiveOnHost();
+  // Account creation uses the normal password method directly (unless FORCE_EMAIL_OTP=true).
+  if (env.forceEmailOtp) return false;
+  return true;
 }
 
 async function issueSessionTokens(user, req, res, rememberMe = false) {
@@ -302,10 +305,10 @@ const me = asyncHandler(async (req, res) => {
 const forgotPassword = asyncHandler(async (req, res) => {
   const normalizedEmail = req.body.email.toLowerCase();
 
-  if (isEmailOtpDisabledOnHost()) {
+  if (!isEmailOtpActiveOnHost()) {
     throw new ApiError(
       503,
-      "Password reset emails cannot be sent on Render Free Tier because ports 587/465 are blocked. Add GMAIL_SCRIPT_URL in Render Environment Variables to enable real Gmail OTP codes over HTTPS.",
+      "Password reset requires verified email delivery (not a shared default code). Set GMAIL_SCRIPT_URL on Render or use a host with open SMTP.",
       "SMTP_UNAVAILABLE"
     );
   }

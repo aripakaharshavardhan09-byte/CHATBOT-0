@@ -182,7 +182,7 @@ export function SettingsPage() {
               <div>
                 <Label className="text-sm font-medium">Dark Mode</Label>
                 <p className="text-xs text-muted-foreground">
-                  Clean light theme is enabled by default.
+                  Dark theme is enabled by default.
                 </p>
               </div>
               <Switch
@@ -245,10 +245,10 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <KeyRound className="h-4 w-4 text-primary" />
-              Change Password (Email OTP Verified)
+              Change Password
             </CardTitle>
             <CardDescription>
-              Protect your account with a 6-digit one-time code sent to{" "}
+              Update the password for{" "}
               <span className="font-medium text-foreground">{user?.email}</span>.
             </CardDescription>
           </CardHeader>
@@ -270,8 +270,10 @@ export function SettingsPage() {
                 <MailCheck className="h-4 w-4 text-primary" />
                 <span>
                   {otpSent
-                    ? "Enter the 6-digit code from your email inbox below."
-                    : "Step 1: Send a verification OTP to confirm it's you."}
+                    ? otpRequired
+                      ? "Enter the 6-digit code from your email inbox below."
+                      : "Enter your current password and new password below."
+                    : "Click continue to change your account password."}
                 </span>
               </div>
               <Button
@@ -284,9 +286,11 @@ export function SettingsPage() {
                 {sendingOtp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {otpCooldown > 0
                   ? `Resend in ${otpCooldown}s`
-                  : otpSent
+                  : otpSent && otpRequired
                   ? "Resend OTP"
-                  : "Send OTP"}
+                  : otpSent
+                  ? "Reset Form"
+                  : "Continue"}
               </Button>
             </div>
 

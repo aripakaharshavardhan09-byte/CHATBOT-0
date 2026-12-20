@@ -1,0 +1,65 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-apk.yml"
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build frontend web assets
+        run: |
+          npm --prefix frontend install --include=dev
+          npm --prefix frontend run build
+
+      - name: Install Capacitor & generate Android project
+        working-directory: mobile
+        run: |
+          npm install
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Ensure internet permission & dark splash background
+        working-directory: mobile/android/app/src/main
+        run: |
+          if ! grep -q "android.permission.INTERNET" AndroidManifest.xml; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <application|' AndroidManifest.xml
+          fi
+
+      - name: Build Debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHATBOT-Plus-Android-APK
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
