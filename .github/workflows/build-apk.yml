@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "frontend/public/icon*"
       - ".github/workflows/build-apk.yml"
 
 jobs:
@@ -62,6 +63,72 @@ jobs:
           fi
           npx cap sync android
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+      - name: Apply CHATBOT + 3D robot logo & dark splash screen to Android app
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          import os
+          from PIL import Image, ImageDraw
+
+          src = Image.open("frontend/public/icon-512.png").convert("RGBA")
+          res_root = "mobile/android/app/src/main/res"
+          bg_color = (11, 17, 32, 255)  # #0b1120
+
+          def make_round(img):
+              size = img.size[0]
+              mask = Image.new("L", (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              out.paste(img, (0, 0), mask)
+              return out
+
+          def make_foreground(img, size):
+              # Place icon comfortably inside Android adaptive icon safe zone (~68%)
+              canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              inner = int(size * 0.68)
+              resized = img.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = (size - inner) // 2
+              canvas.paste(resized, (offset, offset), resized)
+              return canvas
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          for folder, (legacy_sz, fg_sz) in densities.items():
+              target_dir = os.path.join(res_root, folder)
+              os.makedirs(target_dir, exist_ok=True)
+              icon = src.resize((legacy_sz, legacy_sz), Image.Resampling.LANCZOS)
+              icon.save(os.path.join(target_dir, "ic_launcher.png"))
+              make_round(icon).save(os.path.join(target_dir, "ic_launcher_round.png"))
+              make_foreground(src, fg_sz).save(os.path.join(target_dir, "ic_launcher_foreground.png"))
+
+          # Set adaptive icon background color to deep navy #0b1120
+          values_dir = os.path.join(res_root, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          bg_xml = os.path.join(values_dir, "ic_launcher_background.xml")
+          with open(bg_xml, "w") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0b1120</color>\n</resources>\n')
+
+          # Replace Capacitor default splash screens with dark #0b1120 + centered CHATBOT + robot logo
+          for root, _, files in os.walk(res_root):
+              for fname in files:
+                  if fname == "splash.png":
+                      p = os.path.join(root, fname)
+                      with Image.open(p) as old:
+                          w, h = old.size
+                      splash = Image.new("RGBA", (w, h), bg_color)
+                      logo_sz = max(96, int(min(w, h) * 0.36))
+                      logo = src.resize((logo_sz, logo_sz), Image.Resampling.LANCZOS)
+                      splash.paste(logo, ((w - logo_sz) // 2, (h - logo_sz) // 2), logo)
+                      splash.convert("RGB").save(p)
+          print("Applied CHATBOT + icons and splash screens across all Android densities.")
+          PY
 
       - name: Ensure internet permission
         working-directory: mobile/android/app/src/main
