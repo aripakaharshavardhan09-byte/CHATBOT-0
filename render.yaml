@@ -36,3 +36,7 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+      - key: GMAIL_SCRIPT_URL
+        sync: false
+      - key: GMAIL_SCRIPT_SECRET
+        sync: false

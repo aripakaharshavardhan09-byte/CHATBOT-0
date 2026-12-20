@@ -12,12 +12,13 @@ const {
   getRefreshCookieOptions,
 } = require("../utils/tokens");
 const { createAndSendOtp, verifyOtp } = require("../services/otpService");
+const { isGmailScriptConfigured } = require("../services/mailService");
 
 function isEmailOtpDisabledOnHost() {
-  // Set FORCE_EMAIL_OTP=true on paid Render / VPS / hosts where outbound SMTP 587/465 is open.
-  if (process.env.FORCE_EMAIL_OTP === "true") return false;
+  // If Gmail Apps Script HTTPS relay (port 443) or FORCE_EMAIL_OTP=true is configured,
+  // ALWAYS enforce full 6-digit email OTP — even on Render Free Tier!
+  if (isGmailScriptConfigured() || process.env.FORCE_EMAIL_OTP === "true") return false;
   // Render free tier blocks outbound SMTP ports 25/465/587 at the firewall level.
-  // Allow direct registration there, while keeping full 6-digit Gmail SMTP OTP enabled locally.
   return process.env.DISABLE_EMAIL_OTP === "true" || process.env.RENDER === "true";
 }
 
@@ -308,7 +309,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
   if (isEmailOtpDisabledOnHost()) {
     throw new ApiError(
       503,
-      "Password reset emails are unavailable on Render free tier because outbound SMTP is blocked. Please sign in or reset from the local app.",
+      "Password reset emails cannot be sent on Render Free Tier because ports 587/465 are blocked. Add GMAIL_SCRIPT_URL in Render Environment Variables to enable real Gmail OTP codes over HTTPS.",
       "SMTP_UNAVAILABLE"
     );
   }

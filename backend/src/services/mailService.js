@@ -1,10 +1,15 @@
 const nodemailer = require("nodemailer");
+const axios = require("axios");
 const { env } = require("../config/env");
 
 let smtpTransporters = [];
 
+function isGmailScriptConfigured() {
+  return Boolean((process.env.GMAIL_SCRIPT_URL || "").trim());
+}
+
 function isSmtpConfigured() {
-  return Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
+  return isGmailScriptConfigured() || Boolean(env.smtp.host && env.smtp.user && env.smtp.pass);
 }
 
 function getSmtpTransporters() {
@@ -122,7 +127,35 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
     "— CHATBOT +",
   ].join("\n");
 
-  // SMTP with strict timeouts and automatic 587 <-> 465 fallback
+  // 1. Free Gmail Apps Script HTTPS Relay (port 443 — works on Render Free Tier using your own Gmail!)
+  if (isGmailScriptConfigured()) {
+    const scriptUrl = (process.env.GMAIL_SCRIPT_URL || "").trim();
+    const scriptSecret = (process.env.GMAIL_SCRIPT_SECRET || "").trim();
+    const res = await axios.post(
+      scriptUrl,
+      {
+        secret: scriptSecret || undefined,
+        to,
+        subject: meta.subject,
+        text,
+        html,
+        fromName: "CHATBOT +",
+      },
+      {
+        headers: { "Content-Type": "application/json" },
+        timeout: 15000,
+        maxRedirects: 5,
+      }
+    );
+    const data = res.data;
+    if (typeof data === "object" && data !== null && data.ok === false) {
+      throw new Error(data.error || "Gmail Apps Script relay rejected the email request.");
+    }
+    console.info(`[EMAIL] Sent ${purpose} OTP to ${to} via Gmail Apps Script HTTPS relay.`);
+    return { sent: true, mode: "gmail_script" };
+  }
+
+  // 2. Direct SMTP with strict timeouts and automatic 587 <-> 465 fallback
   const transports = getSmtpTransporters();
   if (transports.length === 0) {
     if (!env.isProd && env.nodeEnv !== "test") {
@@ -155,4 +188,4 @@ async function sendOtpEmail({ to, fullName, otp, purpose, expiryMinutes = 10 }) 
   throw lastErr || new Error("All SMTP delivery attempts failed.");
 }
 
-module.exports = { isSmtpConfigured, sendOtpEmail };
+module.exports = { isGmailScriptConfigured, isSmtpConfigured, sendOtpEmail };
