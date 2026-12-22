@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  AlertCircle,
   BookOpen,
+  CheckCircle2,
   Database,
   FileText,
+  FileUp,
   FolderPlus,
-  Link2,
   Loader2,
   MessageSquarePlus,
   Pencil,
   Plus,
   RotateCw,
   Search,
-  Tag,
   Trash2,
-  Unlink,
-  Upload,
+  UploadCloud,
+  X,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -32,64 +32,49 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/services/api";
-import { extractErrorMessage, formatNumber, formatRelativeTime } from "@/utils/format";
+import { cn } from "@/utils/cn";
+import { extractErrorMessage, formatBytes, formatRelativeTime, isProcessingActive } from "@/utils/format";
 import type { DocumentItem, KnowledgeBaseItem, KnowledgeItem } from "@/types";
 
 const DEFAULT_CATEGORIES = [
+  "General",
   "Programming",
   "Technology",
   "Education",
-  "Documentation",
   "Projects",
-  "Business",
-  "Personal Notes",
-  "General Knowledge",
+  "Notes",
 ];
 
 export function KnowledgeBasePage() {
   const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [bases, setBases] = useState<KnowledgeBaseItem[]>([]);
   const [selectedKbId, setSelectedKbId] = useState<string>("");
   const [items, setItems] = useState<KnowledgeItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
   const [linkedDocs, setLinkedDocs] = useState<DocumentItem[]>([]);
-  const [allDocs, setAllDocs] = useState<DocumentItem[]>([]);
-
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Add / Edit Knowledge Item modal
-  const [itemModalOpen, setItemModalOpen] = useState(false);
+  // Minimal Add/Edit Note modal
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<KnowledgeItem | null>(null);
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
   const [content, setContent] = useState("");
-  const [category, setCategory] = useState("Programming");
-  const [customCategory, setCustomCategory] = useState("");
+  const [category, setCategory] = useState("General");
   const [tagsText, setTagsText] = useState("");
-  const [sourceType, setSourceType] = useState<"manual" | "note" | "faq" | "qa">("manual");
-  const [savingItem, setSavingItem] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
 
-  // Import modal (CSV / JSON / Markdown)
-  const [importOpen, setImportOpen] = useState(false);
-  const [importFormat, setImportFormat] = useState<"markdown" | "json" | "csv">("markdown");
-  const [importText, setImportText] = useState("");
-  const [importCategory, setImportCategory] = useState("Documentation");
-  const [importing, setImporting] = useState(false);
-
-  // New collection modal
+  // Create Collection modal
   const [newKbOpen, setNewKbOpen] = useState(false);
   const [newKbName, setNewKbName] = useState("");
-  const [newKbDesc, setNewKbDesc] = useState("");
-
-  // Link doc modal
-  const [linkDocOpen, setLinkDocOpen] = useState(false);
 
   const flash = (msg: string) => {
+    setError(null);
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
@@ -104,28 +89,21 @@ export function KnowledgeBasePage() {
     });
   }, []);
 
-  const loadItems = useCallback(async () => {
-    const res = await api.get("/knowledge/items", {
-      params: {
-        knowledgeBaseId: selectedKbId || undefined,
-        category: categoryFilter !== "all" ? categoryFilter : undefined,
-        search: search || undefined,
-        limit: 100,
-      },
-    });
-    setItems(res.data?.data?.items || []);
-    setCategories(res.data?.data?.categories || []);
-  }, [selectedKbId, categoryFilter, search]);
-
-  const loadDocs = useCallback(async () => {
+  const loadContent = useCallback(async () => {
     if (!selectedKbId) return;
-    const [linkedRes, allRes] = await Promise.all([
+    const [itemsRes, docsRes] = await Promise.all([
+      api.get("/knowledge/items", {
+        params: {
+          knowledgeBaseId: selectedKbId,
+          search: search || undefined,
+          limit: 100,
+        },
+      }),
       api.get(`/knowledge/bases/${selectedKbId}/documents`),
-      api.get("/documents", { params: { limit: 100 } }),
     ]);
-    setLinkedDocs(linkedRes.data?.data?.documents || []);
-    setAllDocs(allRes.data?.data?.documents || []);
-  }, [selectedKbId]);
+    setItems(itemsRes.data?.data?.items || []);
+    setLinkedDocs(docsRes.data?.data?.documents || []);
+  }, [selectedKbId, search]);
 
   useEffect(() => {
     let active = true;
@@ -141,423 +119,526 @@ export function KnowledgeBasePage() {
   useEffect(() => {
     if (!selectedKbId) return;
     const t = setTimeout(() => {
-      loadItems().catch(() => {});
-      loadDocs().catch(() => {});
+      loadContent().catch(() => {});
     }, 150);
     return () => clearTimeout(t);
-  }, [selectedKbId, loadItems, loadDocs]);
+  }, [selectedKbId, loadContent]);
 
-  const openAddModal = () => {
-    setEditingItem(null);
-    setTitle("");
-    setDescription("");
-    setContent("");
-    setCategory("Programming");
-    setCustomCategory("");
-    setTagsText("");
-    setSourceType("manual");
+  useEffect(() => {
+    const hasActive = linkedDocs.some((d) => isProcessingActive(d.processingStatus));
+    if (!hasActive || !selectedKbId) return;
+    const timer = setInterval(() => {
+      loadContent().catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [linkedDocs, selectedKbId, loadContent]);
+
+  const handleSelectKb = (id: string) => {
     setError(null);
-    setItemModalOpen(true);
+    setSelectedKbId(id);
   };
 
-  const openEditModal = (item: KnowledgeItem) => {
-    setEditingItem(item);
-    setTitle(item.title);
-    setDescription(item.description || "");
-    setContent(item.content);
-    if (DEFAULT_CATEGORIES.includes(item.category)) {
-      setCategory(item.category);
-      setCustomCategory("");
-    } else {
-      setCategory("custom");
-      setCustomCategory(item.category);
+  // Simplest unified upload for PDF, DOCX, CSV, JSON, MD, TXT!
+  const handleFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (!files.length || !selectedKbId) return;
+
+    setUploading(true);
+    setError(null);
+
+    const docFiles: File[] = [];
+    const dataFiles: File[] = [];
+    const skipped: string[] = [];
+
+    for (const file of files) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".pdf") || lower.endsWith(".docx")) {
+        docFiles.push(file);
+      } else if (lower.endsWith(".doc")) {
+        skipped.push(`${file.name} (save as .docx or .pdf)`);
+      } else if (
+        lower.endsWith(".csv") ||
+        lower.endsWith(".json") ||
+        lower.endsWith(".md") ||
+        lower.endsWith(".txt")
+      ) {
+        dataFiles.push(file);
+      } else {
+        skipped.push(`${file.name} (unsupported)`);
+      }
     }
-    setTagsText((item.tags || []).join(", "));
-    setSourceType(
-      (["manual", "note", "faq", "qa"].includes(item.sourceType)
-        ? item.sourceType
-        : "manual") as "manual" | "note" | "faq" | "qa"
-    );
-    setError(null);
-    setItemModalOpen(true);
+
+    const doneMsgs: string[] = [];
+    try {
+      if (docFiles.length > 0) {
+        const fd = new FormData();
+        fd.append("availabilityScope", "knowledge_base");
+        fd.append("knowledgeBaseId", selectedKbId);
+        docFiles.forEach((f) => fd.append("files", f));
+        const res = await api.post("/documents/upload", fd, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        const uploaded = res.data?.data?.documents?.length || 0;
+        const linkedDups = (res.data?.data?.duplicates || []).filter(
+          (d: { linkedToKnowledgeBase?: boolean }) => d.linkedToKnowledgeBase
+        ).length;
+        if (uploaded > 0) doneMsgs.push(`${uploaded} document(s) uploaded & indexing`);
+        if (linkedDups > 0) doneMsgs.push(`${linkedDups} existing document(s) linked`);
+      }
+
+      for (const file of dataFiles) {
+        const lower = file.name.toLowerCase();
+        const format = lower.endsWith(".json")
+          ? "json"
+          : lower.endsWith(".csv")
+          ? "csv"
+          : lower.endsWith(".md")
+          ? "markdown"
+          : "text";
+        const rawContent = await file.text();
+        if (!rawContent.trim()) {
+          skipped.push(`${file.name} (empty file)`);
+          continue;
+        }
+        const res = await api.post("/knowledge/items/import", {
+          knowledgeBaseId: selectedKbId,
+          format,
+          rawContent,
+          category: format === "csv" || format === "json" ? "Data" : "Notes",
+        });
+        const count = res.data?.data?.importedCount || 0;
+        doneMsgs.push(`${file.name}: ${count} entry(s) added`);
+      }
+
+      await Promise.all([loadBases(), loadContent()]);
+      if (doneMsgs.length > 0) flash(doneMsgs.join(" · "));
+      if (skipped.length > 0) setError(`Skipped: ${skipped.join(", ")}`);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Upload failed. Please check the file format."));
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   };
 
-  const handleSaveItem = async (e: React.FormEvent) => {
+  const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalCategory =
-      category === "custom" ? customCategory.trim() || "General Knowledge" : category;
-    setSavingItem(true);
+    if (!title.trim() || !content.trim()) return;
+    setSavingNote(true);
     setError(null);
     try {
       const payload = {
-        knowledgeBaseId: selectedKbId || undefined,
+        knowledgeBaseId: selectedKbId,
         title: title.trim(),
-        description: description.trim(),
         content: content.trim(),
-        category: finalCategory,
+        category,
         tags: tagsText,
-        sourceType,
+        sourceType: "note",
       };
       if (editingItem) {
         await api.patch(`/knowledge/items/${editingItem.id}`, payload);
-        flash("Knowledge updated and re-indexed.");
+        flash("Note updated.");
       } else {
         await api.post("/knowledge/items", payload);
-        flash("Knowledge saved, chunked, and indexed in NeonDB.");
+        flash("Note saved & indexed.");
       }
-      setItemModalOpen(false);
-      await Promise.all([loadBases(), loadItems()]);
+      setNoteModalOpen(false);
+      setEditingItem(null);
+      await Promise.all([loadBases(), loadContent()]);
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to save knowledge item."));
+      setError(extractErrorMessage(err, "Could not save note."));
     } finally {
-      setSavingItem(false);
+      setSavingNote(false);
     }
   };
 
   const handleDeleteItem = async (item: KnowledgeItem) => {
-    if (!window.confirm(`Delete "${item.title}" and all its indexed embeddings?`)) return;
+    if (!window.confirm(`Delete "${item.title}"?`)) return;
+    setError(null);
     try {
       await api.delete(`/knowledge/items/${item.id}`);
-      flash("Knowledge item deleted.");
-      await Promise.all([loadBases(), loadItems()]);
+      flash("Deleted.");
+      await Promise.all([loadBases(), loadContent()]);
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to delete item."));
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404) {
+        await Promise.all([loadBases(), loadContent()]);
+        return;
+      }
+      setError(extractErrorMessage(err, "Could not delete entry."));
     }
   };
 
   const handleReprocessItem = async (item: KnowledgeItem) => {
+    setError(null);
     try {
       await api.post(`/knowledge/items/${item.id}/reprocess`);
       flash(`Re-indexed "${item.title}".`);
-      await loadItems();
+      await loadContent();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to re-index item."));
+      setError(extractErrorMessage(err, "Could not re-index entry."));
     }
   };
 
-  const handleImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importText.trim()) return;
-    setImporting(true);
+  const handleRemoveDocFromKb = async (doc: DocumentItem) => {
+    if (!window.confirm(`Remove "${doc.originalFileName}" from this collection?`)) return;
     setError(null);
     try {
-      const res = await api.post("/knowledge/items/import", {
-        knowledgeBaseId: selectedKbId || undefined,
-        format: importFormat,
-        rawContent: importText,
-        category: importCategory,
-      });
-      const count = res.data?.data?.importedCount || 0;
-      const skipped = res.data?.data?.skipped?.length || 0;
-      flash(`Imported ${count} item(s)${skipped ? ` (${skipped} skipped)` : ""}.`);
-      setImportOpen(false);
-      setImportText("");
-      await Promise.all([loadBases(), loadItems()]);
+      await api.delete(`/knowledge/bases/${selectedKbId}/documents/${doc.id}`);
+      flash("Removed from collection.");
+      await Promise.all([loadBases(), loadContent()]);
     } catch (err) {
-      setError(extractErrorMessage(err, "Import failed."));
-    } finally {
-      setImporting(false);
+      setError(extractErrorMessage(err, "Could not remove document."));
     }
   };
 
   const handleCreateKb = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newKbName.trim()) return;
+    setError(null);
     try {
-      const res = await api.post("/knowledge/bases", {
-        name: newKbName.trim(),
-        description: newKbDesc.trim(),
-      });
+      const res = await api.post("/knowledge/bases", { name: newKbName.trim() });
       const created: KnowledgeBaseItem | undefined = res.data?.data?.knowledgeBase;
       setNewKbOpen(false);
       setNewKbName("");
-      setNewKbDesc("");
       await loadBases();
       if (created) setSelectedKbId(created.id);
-      flash("Collection created.");
+      flash(`Created "${res.data?.data?.knowledgeBase?.name}".`);
     } catch (err) {
       setError(extractErrorMessage(err, "Could not create collection."));
     }
   };
 
-  const handleLinkDoc = async (docId: string) => {
-    if (!selectedKbId) return;
+  const handleDeleteKb = async (kb: KnowledgeBaseItem) => {
+    if (kb.isDefault) return;
+    if (!window.confirm(`Delete collection "${kb.name}" and its notes?`)) return;
+    setError(null);
     try {
-      await api.post(`/knowledge/bases/${selectedKbId}/documents`, { documentId: docId });
-      setLinkDocOpen(false);
-      await Promise.all([loadBases(), loadDocs()]);
-      flash("Document linked (existing embeddings reused — zero duplicates).");
+      await api.delete(`/knowledge/bases/${kb.id}`);
+      flash(`Deleted "${kb.name}".`);
+      await loadBases();
     } catch (err) {
-      setError(extractErrorMessage(err, "Could not link document."));
+      setError(extractErrorMessage(err, "Could not delete collection."));
     }
   };
 
-  const handleUnlinkDoc = async (docId: string) => {
-    if (!selectedKbId) return;
-    try {
-      await api.delete(`/knowledge/bases/${selectedKbId}/documents/${docId}`);
-      await Promise.all([loadBases(), loadDocs()]);
-      flash("Document removed from this Knowledge Base.");
-    } catch (err) {
-      setError(extractErrorMessage(err, "Could not unlink document."));
-    }
-  };
-
-  const allCategoryOptions = Array.from(new Set([...DEFAULT_CATEGORIES, ...categories]));
-  const unlinkedDocs = allDocs.filter((d) => !linkedDocs.some((l) => l.id === d.id));
+  const filteredDocs = search.trim()
+    ? linkedDocs.filter((d) => d.originalFileName.toLowerCase().includes(search.toLowerCase()))
+    : linkedDocs;
+  const totalSources = items.length + filteredDocs.length;
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-6xl space-y-6 animate-fade-up">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="flex-1 overflow-y-auto px-3.5 py-5 sm:px-8 sm:py-6">
+      <div className="mx-auto max-w-5xl space-y-5 animate-fade-up">
+        {/* Clean Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">
               Knowledge Base
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Store persistent notes, FAQs, technical docs, and link uploaded PDFs — searchable across every conversation with zero duplicate embeddings.
+            <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+              Upload PDF, DOCX, CSV, JSON, MD, or TXT files — or add quick notes.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
-              <Upload className="h-3.5 w-3.5" />
-              Import
-            </Button>
             <Button size="sm" variant="outline" onClick={() => setNewKbOpen(true)}>
               <FolderPlus className="h-3.5 w-3.5" />
               New Collection
             </Button>
-            <Button size="sm" className="glass-new-chat-btn" onClick={openAddModal}>
+            <Button
+              size="sm"
+              className="glass-new-chat-btn"
+              onClick={() => {
+                setEditingItem(null);
+                setTitle("");
+                setContent("");
+                setCategory("General");
+                setTagsText("");
+                setError(null);
+                setNoteModalOpen(true);
+              }}
+            >
               <Plus className="h-3.5 w-3.5" />
-              Add Knowledge
+              Add Note
             </Button>
           </div>
         </div>
 
+        {/* Dismissible feedback banners */}
         {toast && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-            {toast}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              {toast}
+            </span>
+            <button type="button" onClick={() => setToast(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
         {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-            {error}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              {error}
+            </span>
+            <button type="button" onClick={() => setError(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
-        {/* Collections strip */}
+        {/* Collections strip with Delete button on custom collections */}
         <div className="flex flex-wrap items-center gap-2">
-          {bases.map((kb) => (
-            <button
-              key={kb.id}
-              type="button"
-              onClick={() => setSelectedKbId(kb.id)}
-              className={`press-motion inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
-                selectedKbId === kb.id
-                  ? "border-primary/40 bg-primary/15 text-foreground shadow-sm"
-                  : "border-border/70 bg-card/60 text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Database className="h-3.5 w-3.5 text-primary" />
-              <span>{kb.name}</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                {kb.itemCount + kb.documentCount}
-              </span>
-            </button>
-          ))}
+          {bases.map((kb) => {
+            const active = selectedKbId === kb.id;
+            return (
+              <div
+                key={kb.id}
+                className={cn(
+                  "inline-flex items-center rounded-xl border transition-all",
+                  active
+                    ? "border-primary/40 bg-primary/15 text-foreground shadow-sm"
+                    : "border-border/70 bg-card/60 text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectKb(kb.id)}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Database className="h-3.5 w-3.5 text-primary" />
+                  <span>{kb.name}</span>
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+                    {kb.itemCount + kb.documentCount}
+                  </span>
+                </button>
+                {!kb.isDefault && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteKb(kb)}
+                    className="pr-2.5 pl-0.5 text-muted-foreground hover:text-destructive"
+                    title={`Delete "${kb.name}"`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        <Tabs defaultValue="items" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="items">Knowledge Entries ({items.length})</TabsTrigger>
-            <TabsTrigger value="documents">Linked Documents ({linkedDocs.length})</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="items" className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search titles, content, or tags..."
-                  className="pl-9"
-                />
-              </div>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="h-10 rounded-lg border border-input bg-card px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="all">All Categories</option>
-                {allCategoryOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+        {/* Ultra-simple 1-click multi-format uploader */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            if (e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+          }}
+          onClick={() => !uploading && fileInputRef.current?.click()}
+          className={cn(
+            "glass-card flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-all sm:flex-row sm:justify-between sm:px-6 sm:text-left",
+            dragging ? "border-primary bg-primary/10" : "border-primary/25 hover:border-primary/50",
+            uploading && "pointer-events-none opacity-80"
+          )}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.docx,.csv,.json,.md,.txt"
+            className="hidden"
+            onChange={(e) => e.target.files && handleFiles(e.target.files)}
+          />
+          <div className="flex flex-col items-center gap-3 sm:flex-row">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              {uploading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <UploadCloud className="h-5 w-5" />
+              )}
             </div>
-
-            {loading ? (
-              <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading knowledge base...
+            <div>
+              <div className="text-sm font-semibold text-foreground">
+                {uploading ? "Uploading & indexing..." : "Upload files to this Knowledge Base"}
               </div>
-            ) : items.length === 0 ? (
-              <div className="glass-card flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/20 px-6 py-12 text-center">
-                <BookOpen className="h-8 w-8 text-primary/80" />
-                <h3 className="mt-3 text-sm font-semibold text-foreground">No knowledge entries yet</h3>
-                <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Add notes, FAQs, or technical explanations directly to NeonDB — CHATBOT + will retrieve them automatically without needing a PDF.
-                </p>
-                <Button size="sm" className="mt-4" onClick={openAddModal}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Your First Entry
-                </Button>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                PDF · DOCX · CSV · JSON · MD · TXT
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {items.map((item) => (
-                  <Card key={item.id} className="glass-card flex flex-col gap-2.5 rounded-2xl p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-display text-sm font-bold text-foreground">
-                          {item.title}
-                        </h3>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {item.category} · {item.sourceType.toUpperCase()} · {formatNumber(item.chunkCount)} chunk(s) · {formatRelativeTime(item.updatedAt)}
-                        </p>
-                      </div>
-                      <Badge
-                        variant={
-                          item.processingStatus === "completed"
-                            ? "success"
-                            : item.processingStatus === "failed"
-                            ? "destructive"
-                            : "info"
-                        }
-                        className="shrink-0"
-                      >
-                        {item.processingStatus}
-                      </Badge>
-                    </div>
-
-                    {item.description && (
-                      <p className="text-xs font-medium text-foreground/85">{item.description}</p>
-                    )}
-                    <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                      {item.content}
-                    </p>
-
-                    {item.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-medium text-primary"
-                          >
-                            <Tag className="h-2.5 w-2.5" />
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate(`/?kb=${selectedKbId}&mode=knowledge`)}
-                        className="flex-1"
-                      >
-                        <MessageSquarePlus className="h-3.5 w-3.5" />
-                        Ask in Chat
-                      </Button>
-                      <Button size="icon-sm" variant="outline" onClick={() => openEditModal(item)} title="Edit">
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button size="icon-sm" variant="outline" onClick={() => handleReprocessItem(item)} title="Re-index">
-                        <RotateCw className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteItem(item)}
-                        className="text-muted-foreground hover:text-destructive"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="documents" className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                Linked documents reuse existing chunks and 384-dim embeddings (zero duplicate storage).
-              </p>
-              <Button size="sm" variant="outline" onClick={() => setLinkDocOpen(true)}>
-                <Link2 className="h-3.5 w-3.5" />
-                Link Document
-              </Button>
             </div>
+          </div>
+          {!uploading && (
+            <Button type="button" size="sm" variant="outline" className="mt-3 sm:mt-0">
+              <FileUp className="h-3.5 w-3.5" />
+              Choose File
+            </Button>
+          )}
+        </div>
 
-            {linkedDocs.length === 0 ? (
-              <div className="glass-card rounded-2xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-                No documents linked to this Knowledge Base yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {linkedDocs.map((doc) => (
-                  <Card key={doc.id} className="glass-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <FileText className="h-4 w-4 shrink-0 text-primary" />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold">{doc.originalFileName}</div>
-                        <div className="text-[11px] text-muted-foreground">
-                          {doc.totalPages} pages · {doc.chunkCount} chunks · {doc.processingStatus}
-                        </div>
-                      </div>
+        {/* Search + Ask bar */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search files and notes..."
+              className="pl-9"
+            />
+          </div>
+          {selectedKbId && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate(`/?kb=${selectedKbId}&mode=knowledge`)}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              Chat with this Collection
+            </Button>
+          )}
+        </div>
+
+        {/* Unified clean sources list */}
+        {loading ? (
+          <div className="flex h-32 items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading...
+          </div>
+        ) : totalSources === 0 ? (
+          <div className="glass-card flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/20 px-6 py-10 text-center">
+            <BookOpen className="h-7 w-7 text-primary/80" />
+            <p className="mt-2.5 text-sm font-semibold text-foreground">No sources in this collection yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Drop a PDF, DOCX, CSV, or JSON above — or click Add Note.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {filteredDocs.map((doc) => (
+              <Card key={`doc-${doc.id}`} className="glass-card flex items-center justify-between gap-3 rounded-2xl p-3.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-foreground">
+                      {doc.originalFileName}
                     </div>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      onClick={() => handleUnlinkDoc(doc.id)}
-                      title="Remove from Knowledge Base"
-                    >
-                      <Unlink className="h-4 w-4 text-muted-foreground hover:text-destructive" />
-                    </Button>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
+                    <div className="text-[11px] text-muted-foreground">
+                      {doc.fileType.toUpperCase()} · {formatBytes(doc.fileSize)} · {doc.totalPages || 0} pages
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Badge variant={doc.processingStatus === "completed" ? "success" : "info"}>
+                    {doc.processingStatus === "completed" ? "Ready" : doc.processingStatus}
+                  </Badge>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => handleRemoveDocFromKb(doc)}
+                    title="Remove from collection"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                  </Button>
+                </div>
+              </Card>
+            ))}
+
+            {items.map((item) => (
+              <Card key={`kb-${item.id}`} className="glass-card flex flex-col gap-2 rounded-2xl p-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-foreground">{item.title}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {item.category} · {item.sourceType.toUpperCase()} · {formatRelativeTime(item.updatedAt)}
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      item.processingStatus === "completed"
+                        ? "success"
+                        : item.processingStatus === "failed"
+                        ? "destructive"
+                        : "info"
+                    }
+                    className="shrink-0"
+                  >
+                    {item.processingStatus === "completed" ? "Ready" : item.processingStatus}
+                  </Badge>
+                </div>
+                <p className="line-clamp-2 text-xs text-muted-foreground">{item.content}</p>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEditingItem(item);
+                      setTitle(item.title);
+                      setContent(item.content);
+                      setCategory(DEFAULT_CATEGORIES.includes(item.category) ? item.category : "General");
+                      setTagsText((item.tags || []).join(", "));
+                      setError(null);
+                      setNoteModalOpen(true);
+                    }}
+                    title="Edit"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => handleReprocessItem(item)}
+                    title="Re-index"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => handleDeleteItem(item)}
+                    title="Delete"
+                    className="hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Add / Edit Knowledge Modal */}
-      <Dialog open={itemModalOpen} onOpenChange={setItemModalOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      {/* Simple Add/Edit Note Modal */}
+      <Dialog open={noteModalOpen} onOpenChange={setNoteModalOpen}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editingItem ? "Edit Knowledge Entry" : "Add Knowledge Entry"}</DialogTitle>
+            <DialogTitle>{editingItem ? "Edit Note" : "Add Note"}</DialogTitle>
             <DialogDescription>
-              Saved knowledge is chunked, embedded, and indexed in NeonDB for Knowledge &amp; Hybrid RAG.
+              Saved directly to your Knowledge Base and indexed automatically.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveItem} className="space-y-3.5">
+          <form onSubmit={handleSaveNote} className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="kb-title">Title</Label>
-              <Input id="kb-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Node.js Runtime Overview" required />
+              <Input
+                id="kb-title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Node.js Notes"
+                required
+              />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
-                <Label htmlFor="kb-category">Category</Label>
+                <Label htmlFor="kb-cat">Category</Label>
                 <select
-                  id="kb-category"
+                  id="kb-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm"
@@ -565,151 +646,62 @@ export function KnowledgeBasePage() {
                   {DEFAULT_CATEGORIES.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
-                  <option value="custom">Custom Category...</option>
                 </select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="kb-type">Type</Label>
-                <select
-                  id="kb-type"
-                  value={sourceType}
-                  onChange={(e) => setSourceType(e.target.value as "manual" | "note" | "faq" | "qa")}
-                  className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm"
-                >
-                  <option value="manual">Manual Entry</option>
-                  <option value="note">Technical Note</option>
-                  <option value="faq">FAQ</option>
-                  <option value="qa">Question &amp; Answer</option>
-                </select>
+                <Label htmlFor="kb-tags">Tags</Label>
+                <Input
+                  id="kb-tags"
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  placeholder="optional"
+                />
               </div>
-            </div>
-            {category === "custom" && (
-              <div className="space-y-1">
-                <Label htmlFor="kb-custom-cat">Custom Category Name</Label>
-                <Input id="kb-custom-cat" value={customCategory} onChange={(e) => setCustomCategory(e.target.value)} placeholder="e.g. DevOps" />
-              </div>
-            )}
-            <div className="space-y-1">
-              <Label htmlFor="kb-tags">Tags (comma separated)</Label>
-              <Input id="kb-tags" value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="JavaScript, Backend, Runtime" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="kb-desc">Short Description (optional)</Label>
-              <Input id="kb-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One-line summary" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="kb-content">Content</Label>
               <Textarea
                 id="kb-content"
-                rows={7}
+                rows={6}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="Write your note, documentation, FAQ answer, or project knowledge..."
+                placeholder="Write or paste your note here..."
                 required
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setItemModalOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={savingItem}>
-                {savingItem && <Loader2 className="h-4 w-4 animate-spin" />}
-                {editingItem ? "Save & Re-Index" : "Save & Index"}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setNoteModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingNote}>
+                {savingNote && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Import CSV / JSON / Markdown Modal */}
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="max-w-2xl">
+      {/* Create Collection Modal */}
+      <Dialog open={newKbOpen} onOpenChange={setNewKbOpen}>
+        <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Import Knowledge (Markdown / JSON / CSV)</DialogTitle>
-            <DialogDescription>
-              Bulk-ingest structured notes into your selected Knowledge Base. Duplicate entries are automatically skipped.
-            </DialogDescription>
+            <DialogTitle>New Collection</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleImport} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={importFormat}
-                onChange={(e) => setImportFormat(e.target.value as "markdown" | "json" | "csv")}
-                className="h-10 rounded-lg border border-input bg-card px-3 text-sm"
-              >
-                <option value="markdown">Markdown / Text</option>
-                <option value="json">JSON Array / Object</option>
-                <option value="csv">CSV (title,content,category,tags)</option>
-              </select>
-              <Input value={importCategory} onChange={(e) => setImportCategory(e.target.value)} placeholder="Default category" />
-            </div>
-            <Textarea
-              rows={9}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder={
-                importFormat === "json"
-                  ? '[{"title":"API Auth","content":"Use JWT Bearer tokens.","category":"Security"}]'
-                  : importFormat === "csv"
-                  ? "title,content,category,tags\nNode.js,JavaScript runtime for backend.,Programming,js"
-                  : "# Heading One\nContent for entry one...\n\n# Heading Two\nContent for entry two..."
-              }
+          <form onSubmit={handleCreateKb} className="space-y-3">
+            <Input
+              value={newKbName}
+              onChange={(e) => setNewKbName(e.target.value)}
+              placeholder="e.g. Semester 1"
               required
             />
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={importing}>
-                {importing && <Loader2 className="h-4 w-4 animate-spin" />}
-                Import &amp; Index
+              <Button type="button" variant="outline" onClick={() => setNewKbOpen(false)}>
+                Cancel
               </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* New Collection Modal */}
-      <Dialog open={newKbOpen} onOpenChange={setNewKbOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>New Knowledge Collection</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleCreateKb} className="space-y-3">
-            <Input value={newKbName} onChange={(e) => setNewKbName(e.target.value)} placeholder="Collection name (e.g. Semester 5 Notes)" required />
-            <Textarea rows={3} value={newKbDesc} onChange={(e) => setNewKbDesc(e.target.value)} placeholder="Optional description" />
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setNewKbOpen(false)}>Cancel</Button>
               <Button type="submit">Create</Button>
             </div>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Link Existing Document Modal */}
-      <Dialog open={linkDocOpen} onOpenChange={setLinkDocOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Link Existing Document</DialogTitle>
-            <DialogDescription>
-              Reuses the document's existing chunks and embeddings with zero duplication.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-64 space-y-2 overflow-y-auto">
-            {unlinkedDocs.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                All uploaded documents are already linked (or upload a PDF first).
-              </p>
-            ) : (
-              unlinkedDocs.map((doc) => (
-                <button
-                  key={doc.id}
-                  type="button"
-                  onClick={() => handleLinkDoc(doc.id)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-left text-xs hover:border-primary"
-                >
-                  <span className="truncate font-medium">{doc.originalFileName}</span>
-                  <span className="shrink-0 text-primary">Link</span>
-                </button>
-              ))
-            )}
-          </div>
         </DialogContent>
       </Dialog>
     </div>

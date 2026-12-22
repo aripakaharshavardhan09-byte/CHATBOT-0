@@ -1,6 +1,28 @@
-import { useEffect, useRef } from "react";
-import { FileText, Loader2, Paperclip, Send, Square, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  Database,
+  FileText,
+  Layers,
+  Loader2,
+  Paperclip,
+  Send,
+  Sparkles,
+  Square,
+  Wand2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/utils/cn";
 import type { ChatMode, DocumentItem } from "@/types";
 
@@ -20,6 +42,75 @@ interface ChatInputProps {
   disabled?: boolean;
 }
 
+const MODE_OPTIONS: Array<{
+  id: ChatMode;
+  cmd: string;
+  label: string;
+  shortLabel: string;
+  desc: string;
+  icon: typeof Wand2;
+  accent: string;
+}> = [
+  {
+    id: "auto",
+    cmd: "/auto",
+    label: "Auto",
+    shortLabel: "Auto",
+    desc: "Picks Doc, Knowledge, Hybrid, or AI automatically",
+    icon: Wand2,
+    accent: "text-sky-500",
+  },
+  {
+    id: "document",
+    cmd: "/doc",
+    label: "Doc",
+    shortLabel: "Doc",
+    desc: "Search selected PDF / DOCX files only",
+    icon: FileText,
+    accent: "text-primary",
+  },
+  {
+    id: "knowledge",
+    cmd: "/knowledge",
+    label: "Knowledge",
+    shortLabel: "Knowledge",
+    desc: "Search your saved Knowledge Base only",
+    icon: Database,
+    accent: "text-emerald-500",
+  },
+  {
+    id: "hybrid",
+    cmd: "/hybrid",
+    label: "Hybrid",
+    shortLabel: "Hybrid",
+    desc: "Combine Documents + Knowledge Base together",
+    icon: Layers,
+    accent: "text-purple-500",
+  },
+  {
+    id: "normal",
+    cmd: "/general",
+    label: "General AI",
+    shortLabel: "AI",
+    desc: "Answer from general LLM knowledge",
+    icon: Sparkles,
+    accent: "text-amber-500",
+  },
+];
+
+function detectAutoTarget(text: string, hasDocs: boolean): string | null {
+  const q = text.trim();
+  if (!q) return null;
+  const docRe = /\b(pdf|doc|docx|document|chapter|page\s+\d+|uploaded|report|file|paper)\b/i;
+  const kbRe = /\b(knowledge|saved|notes?|faq|database|stored|collection)\b/i;
+  const isDoc = docRe.test(q);
+  const isKb = kbRe.test(q);
+  if (isDoc && isKb) return "Hybrid";
+  if (isDoc || (hasDocs && /\b(this|summary|summarize|explain|analyze)\b/i.test(q))) return "Doc";
+  if (isKb) return "Knowledge";
+  return hasDocs ? "Hybrid" : "Auto";
+}
+
 export function ChatInput({
   value,
   onChange,
@@ -34,6 +125,7 @@ export function ChatInput({
   disabled = false,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -42,7 +134,46 @@ export function ChatInput({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [value]);
 
+  const activeMeta =
+    MODE_OPTIONS.find((m) => m.id === (mode === "mixed" ? "hybrid" : mode)) || MODE_OPTIONS[0];
+  const ActiveIcon = activeMeta.icon;
+
+  // Markdown-style slash command menu when typing "/" at the beginning of the prompt
+  const slashMenuOpen = useMemo(() => {
+    const trimmed = value.trimStart();
+    return trimmed.startsWith("/") && !trimmed.includes(" ");
+  }, [value]);
+
+  const filteredSlashOptions = useMemo(() => {
+    if (!slashMenuOpen) return [];
+    const token = value.trimStart().toLowerCase();
+    return MODE_OPTIONS.filter(
+      (opt) => opt.cmd.startsWith(token) || opt.label.toLowerCase().includes(token.slice(1))
+    );
+  }, [slashMenuOpen, value]);
+
+  const autoHint = useMemo(() => {
+    if (mode !== "auto") return null;
+    return detectAutoTarget(value, selectedDocuments.length > 0);
+  }, [mode, value, selectedDocuments.length]);
+
+  const selectSlashOption = (opt: (typeof MODE_OPTIONS)[number]) => {
+    onModeChange(opt.id);
+    onChange("");
+    textareaRef.current?.focus();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMenuOpen && filteredSlashOptions.length > 0 && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      selectSlashOption(filteredSlashOptions[0]);
+      return;
+    }
+    if (e.key === "Escape" && slashMenuOpen) {
+      e.preventDefault();
+      onChange("");
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (!isStreaming && value.trim() && !disabled) {
@@ -90,114 +221,161 @@ export function ChatInput({
           </div>
         )}
 
-        <div className="glass-input rounded-2xl p-2 sm:p-2.5">
-          <div className="relative">
-            {!value && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 flex min-h-[42px] items-center px-2.5 py-1.5"
-              >
-                <span className="intelligence-marquee inline-flex items-center gap-2 text-[13px] font-bold uppercase tracking-[0.14em] sm:text-[13.5px]">
-                  <span className="intelligence-spark-dot h-2 w-2 shrink-0 rounded-full" />
-                  <span className="intelligence-shimmer-text">
-                    YOUR INTELLIGENCE IS HERE
-                  </span>
-                  <span className="intelligence-cursor" />
-                </span>
+        <div className="relative">
+          {/* Markdown-like floating slash picker */}
+          {slashMenuOpen && filteredSlashOptions.length > 0 && (
+            <div className="glass-panel absolute bottom-full left-0 z-30 mb-2 w-72 overflow-hidden rounded-2xl p-1.5 shadow-xl animate-fade-up">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                <BookOpen className="h-3 w-3" />
+                Switch Retrieval Mode
               </div>
-            )}
-            <textarea
-              ref={textareaRef}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={1}
-              disabled={disabled}
-              aria-label="YOUR INTELLIGENCE IS HERE"
-              placeholder=""
-              className="relative z-10 max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground focus:outline-none"
-            />
-          </div>
-
-          <div className="mt-1 flex items-center justify-between gap-1.5 px-0.5 sm:gap-2 sm:px-1">
-            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onUploadClick}
-                className="press-motion h-8 shrink-0 rounded-xl px-2 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground sm:px-2.5 dark:hover:bg-white/10"
-                title="Upload PDF or DOCX"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Attach doc</span>
-              </Button>
-
-              <div className="inline-flex overflow-x-auto rounded-xl border border-white/40 bg-muted/55 p-0.5 text-[10.5px] backdrop-blur sm:text-[11px] dark:border-white/10">
-                {(
-                  [
-                    { id: "auto", label: "Auto" },
-                    { id: "document", label: "Docs" },
-                    { id: "knowledge", label: "Knowledge" },
-                    { id: "hybrid", label: "Hybrid" },
-                    { id: "normal", label: "General" },
-                  ] as const
-                ).map((item) => (
+              {filteredSlashOptions.map((opt) => {
+                const Icon = opt.icon;
+                return (
                   <button
-                    key={item.id}
+                    key={opt.id}
                     type="button"
-                    onClick={() => onModeChange(item.id)}
+                    onClick={() => selectSlashOption(opt)}
                     className={cn(
-                      "press-motion shrink-0 rounded-lg px-2 py-1 font-semibold transition-all sm:px-2.5",
-                      mode === item.id
-                        ? "bg-card text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
+                      "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-primary/10",
+                      mode === opt.id && "bg-primary/10"
                     )}
                   >
-                    {item.label}
+                    <Icon className={cn("h-4 w-4 shrink-0", opt.accent)} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <span>{opt.label}</span>
+                        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          {opt.cmd}
+                        </code>
+                      </div>
+                      <div className="truncate text-[10.5px] text-muted-foreground">{opt.desc}</div>
+                    </div>
                   </button>
-                ))}
-              </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="glass-input rounded-2xl p-2 sm:p-2.5">
+            <div className="relative">
+              {/* Animated prompt hides cleanly on focus OR while typing so it never fights the real cursor */}
+              {!value && !focused && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 flex min-h-[42px] items-center px-2.5 py-1.5"
+                >
+                  <span className="intelligence-marquee inline-flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.14em] sm:text-[13.5px]">
+                    <span className="intelligence-spark-dot h-2 w-2 shrink-0 rounded-full" />
+                    <span className="intelligence-shimmer-text">YOUR INTELLIGENCE IS HERE</span>
+                  </span>
+                </div>
+              )}
+              <textarea
+                ref={textareaRef}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onKeyDown={handleKeyDown}
+                rows={1}
+                disabled={disabled}
+                aria-label="Ask anything"
+                placeholder={focused ? "Ask anything or type / to switch mode..." : ""}
+                className="relative z-10 max-h-[180px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-1.5 text-[14.5px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+              />
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              {isStreaming ? (
+            <div className="mt-1 flex items-center justify-between gap-2 px-0.5 sm:px-1">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <Button
                   type="button"
+                  variant="ghost"
                   size="sm"
-                  variant="destructive"
-                  onClick={onStop}
-                  className="press-motion h-8 rounded-full px-3 shadow-sm sm:px-3.5"
+                  onClick={onUploadClick}
+                  className="press-motion h-8 shrink-0 rounded-xl px-2 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground sm:px-2.5 dark:hover:bg-white/10"
+                  title="Attach PDF or DOCX"
                 >
-                  <Square className="h-3 w-3 fill-current" />
-                  Stop
+                  <Paperclip className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Attach</span>
                 </Button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onSend}
-                  disabled={!value.trim() || disabled}
-                  className="glass-new-chat-btn inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45 sm:px-4"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Send</span>
-                </button>
-              )}
+
+                {/* Clean Markdown-style dropdown mode selector */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="press-motion inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-border/70 bg-muted/60 px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                    >
+                      <ActiveIcon className={cn("h-3.5 w-3.5", activeMeta.accent)} />
+                      <span>{activeMeta.label}</span>
+                      {autoHint && autoHint !== "Auto" && (
+                        <span className="hidden rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary sm:inline">
+                          → {autoHint}
+                        </span>
+                      )}
+                      <ChevronDown className="h-3 w-3 opacity-65" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="glass-panel w-64 rounded-2xl p-1.5">
+                    <DropdownMenuLabel className="px-2.5 py-1 text-[10.5px] uppercase tracking-wider text-muted-foreground">
+                      Retrieval Source (or type /)
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {MODE_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const selected = mode === opt.id || (mode === "mixed" && opt.id === "hybrid");
+                      return (
+                        <DropdownMenuItem
+                          key={opt.id}
+                          onClick={() => onModeChange(opt.id)}
+                          className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2"
+                        >
+                          <Icon className={cn("h-4 w-4 shrink-0", opt.accent)} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold">
+                              <span>{opt.label}</span>
+                              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[9.5px] text-muted-foreground">
+                                {opt.cmd}
+                              </code>
+                            </div>
+                            <div className="text-[10.5px] text-muted-foreground">{opt.desc}</div>
+                          </div>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                {isStreaming ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    onClick={onStop}
+                    className="press-motion h-8 rounded-full px-3 shadow-sm sm:px-3.5"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    Stop
+                  </Button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSend}
+                    disabled={!value.trim() || disabled}
+                    className="glass-new-chat-btn inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45 sm:px-4"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Send</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
-
-        <p className="text-center text-[10.5px] text-muted-foreground/80">
-          {mode === "auto"
-            ? "Auto Multi-RAG: Routes intelligently across your documents, Knowledge Base, and general AI."
-            : mode === "document"
-            ? "Document Mode: Grounded strictly in your selected document evidence with page citations."
-            : mode === "knowledge"
-            ? "Knowledge Mode: Searches your persistent NeonDB Knowledge Base & linked documents."
-            : mode === "hybrid"
-            ? "Hybrid Mode: Combines uploaded documents and Knowledge Base entries in parallel."
-            : "General AI Mode: Uses general model knowledge (not verified against your private files)."}
-        </p>
       </div>
     </div>
   );
