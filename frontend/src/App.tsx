@@ -6,6 +6,7 @@ import { LoginPage } from "@/pages/LoginPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
+import { KnowledgeBasePage } from "@/pages/KnowledgeBasePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 import { BotSplashLoader } from "@/components/brand/BotLoader";
@@ -64,6 +65,7 @@ export function App() {
             >
               <Route path="/" element={<ChatPage />} />
               <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/knowledge" element={<KnowledgeBasePage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
 

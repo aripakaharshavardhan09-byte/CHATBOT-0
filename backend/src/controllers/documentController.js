@@ -18,6 +18,7 @@ const {
 } = require("../services/storageService");
 const { dispatchDocumentProcessing } = require("../services/documentProcessor");
 const { getJobStatus } = require("../services/aiServiceClient");
+const { ensureDefaultKnowledgeBase } = require("../services/nativeKnowledgeService");
 
 function assertValidUUID(id, label = "document ID") {
   if (!uuidRegex.test(String(id || ""))) {
@@ -29,6 +30,26 @@ const uploadDocuments = asyncHandler(async (req, res) => {
   const files = req.files || (req.file ? [req.file] : []);
   if (!files.length) {
     throw ApiError.badRequest("Please attach at least one PDF or DOCX file.");
+  }
+
+  const rawScope = String(req.body?.availabilityScope || "current_chat").toLowerCase();
+  const availabilityScope = ["current_chat", "knowledge_base", "workspace"].includes(rawScope)
+    ? rawScope
+    : "current_chat";
+  const requestedKbId = String(req.body?.knowledgeBaseId || "").trim();
+  let targetKbId = null;
+
+  if (availabilityScope === "knowledge_base" || requestedKbId) {
+    if (requestedKbId && uuidRegex.test(requestedKbId)) {
+      const kbCheck = await query(
+        `SELECT id FROM knowledge_bases WHERE id = $1::uuid AND owner_id = $2::uuid`,
+        [requestedKbId, req.userId]
+      );
+      if (kbCheck.rows.length > 0) targetKbId = kbCheck.rows[0].id;
+    }
+    if (!targetKbId) {
+      targetKbId = (await ensureDefaultKnowledgeBase(req.userId)).id;
+    }
   }
 
   const results = [];
@@ -75,8 +96,23 @@ const uploadDocuments = asyncHandler(async (req, res) => {
           results.push(mapDocument(refreshed.rows[0] || existingDoc));
           continue;
         }
+        // If duplicate document is saved to a Knowledge Base, reuse existing chunks & embeddings!
+        if (targetKbId) {
+          await query(
+            `INSERT INTO knowledge_base_documents (knowledge_base_id, document_id, added_by)
+             VALUES ($1::uuid, $2::uuid, $3::uuid)
+             ON CONFLICT (knowledge_base_id, document_id) DO NOTHING`,
+            [targetKbId, existingDoc.id, req.userId]
+          );
+          await query(
+            `UPDATE documents SET availability_scope = 'knowledge_base', updated_at = NOW()
+             WHERE id = $1::uuid AND user_id = $2::uuid AND availability_scope = 'current_chat'`,
+            [existingDoc.id, req.userId]
+          );
+        }
         duplicates.push({
           fileName: safeName,
+          linkedToKnowledgeBase: Boolean(targetKbId),
           existingDocument: mapDocument(existingDoc),
         });
         continue;
@@ -89,12 +125,22 @@ const uploadDocuments = asyncHandler(async (req, res) => {
       const inserted = await query(
         `INSERT INTO documents
            (id, user_id, original_file_name, file_type, mime_type, file_size, file_hash,
-            storage_driver, storage_key, processing_status, processing_progress, processing_message)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'postgres', $8, 'queued', 2, 'Saving file to database...')
+            storage_driver, storage_key, availability_scope, processing_status, processing_progress, processing_message)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'postgres', $8, $9, 'queued', 2, 'Saving file to database...')
          RETURNING *`,
-        [docId, req.userId, safeName, fileType, file.mimetype || "", file.size, fileHash, key]
+        [docId, req.userId, safeName, fileType, file.mimetype || "", file.size, fileHash, key, availabilityScope]
       );
       const doc = inserted.rows[0];
+
+      // Automatically link to Knowledge Base WITHOUT duplicating chunks or embeddings!
+      if (targetKbId) {
+        await query(
+          `INSERT INTO knowledge_base_documents (knowledge_base_id, document_id, added_by)
+           VALUES ($1::uuid, $2::uuid, $3::uuid)
+           ON CONFLICT (knowledge_base_id, document_id) DO NOTHING`,
+          [targetKbId, doc.id, req.userId]
+        );
+      }
 
       await storeUploadedFile({
         tempFilePath: file.path,

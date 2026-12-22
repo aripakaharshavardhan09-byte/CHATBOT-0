@@ -83,28 +83,82 @@ const changePasswordSchema = z
     path: ["newPassword"],
   });
 
+const chatModeEnum = z.enum(["auto", "normal", "document", "knowledge", "hybrid", "mixed"]);
+
 const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
-  mode: z.enum(["normal", "document", "mixed"]).optional().default("normal"),
+  mode: chatModeEnum.optional().default("auto"),
   selectedDocumentIds: z.array(uuidSchema).max(20).optional().default([]),
+  selectedKnowledgeBaseIds: z.array(uuidSchema).max(20).optional().default([]),
 });
 
 const updateConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
-  mode: z.enum(["normal", "document", "mixed"]).optional(),
+  mode: chatModeEnum.optional(),
   selectedDocumentIds: z.array(uuidSchema).max(20).optional(),
+  selectedKnowledgeBaseIds: z.array(uuidSchema).max(20).optional(),
+  isPinned: z.boolean().optional(),
 });
 
 const chatRequestSchema = z.object({
   conversationId: uuidSchema.optional(),
   message: z.string().trim().min(1, "Message cannot be empty").max(16000),
-  mode: z.enum(["normal", "document", "mixed"]).optional(),
+  mode: chatModeEnum.optional(),
   selectedDocumentIds: z.array(uuidSchema).max(20).optional(),
+  selectedKnowledgeBaseIds: z.array(uuidSchema).max(20).optional(),
   model: z.string().trim().min(1).max(100).optional(),
   temperature: z.number().min(0).max(1.5).optional(),
   stream: z.boolean().optional().default(true),
   editMessageId: uuidSchema.optional(),
   regenerateFromMessageId: uuidSchema.optional(),
+});
+
+const feedbackSchema = z.object({
+  feedback: z.enum(["up", "down"]).nullable(),
+});
+
+const createKnowledgeBaseSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(120),
+  description: z.string().trim().max(500).optional().default(""),
+  visibility: z.enum(["private", "workspace"]).optional().default("private"),
+});
+
+const updateKnowledgeBaseSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(500).optional(),
+  visibility: z.enum(["private", "workspace"]).optional(),
+});
+
+const linkDocumentSchema = z.object({
+  documentId: uuidSchema,
+});
+
+const createKnowledgeItemSchema = z.object({
+  knowledgeBaseId: uuidSchema.optional(),
+  title: z.string().trim().min(1, "Title is required").max(200),
+  description: z.string().trim().max(2000).optional().default(""),
+  content: z.string().trim().min(1, "Content is required").max(200000),
+  category: z.string().trim().min(1).max(80).optional().default("General Knowledge"),
+  tags: z.union([z.array(z.string().trim().max(50)).max(20), z.string().max(400)]).optional().default([]),
+  sourceType: z.enum(["manual", "note", "faq", "qa", "csv", "json", "markdown", "text"]).optional().default("manual"),
+  sourceReference: z.string().trim().max(300).nullable().optional(),
+});
+
+const updateKnowledgeItemSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().max(2000).optional(),
+  content: z.string().trim().min(1).max(200000).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  tags: z.union([z.array(z.string().trim().max(50)).max(20), z.string().max(400)]).optional(),
+  sourceReference: z.string().trim().max(300).nullable().optional(),
+});
+
+const importKnowledgeSchema = z.object({
+  knowledgeBaseId: uuidSchema.optional(),
+  format: z.enum(["csv", "json", "markdown", "text"]),
+  rawContent: z.string().trim().min(1, "Import content cannot be empty").max(500000),
+  category: z.string().trim().min(1).max(80).optional().default("General Knowledge"),
+  tags: z.union([z.array(z.string().trim().max(50)).max(20), z.string().max(400)]).optional().default([]),
 });
 
 const reprocessDocumentSchema = z.object({
@@ -114,7 +168,7 @@ const reprocessDocumentSchema = z.object({
 
 const updatePreferencesSchema = z.object({
   theme: z.enum(["light", "dark", "system"]).optional(),
-  defaultMode: z.enum(["normal", "document", "mixed"]).optional(),
+  defaultMode: chatModeEnum.optional(),
   preferredModel: z.string().trim().min(1).max(100).optional(),
 });
 
@@ -133,6 +187,13 @@ module.exports = {
   createConversationSchema,
   updateConversationSchema,
   chatRequestSchema,
+  feedbackSchema,
+  createKnowledgeBaseSchema,
+  updateKnowledgeBaseSchema,
+  linkDocumentSchema,
+  createKnowledgeItemSchema,
+  updateKnowledgeItemSchema,
+  importKnowledgeSchema,
   reprocessDocumentSchema,
   updatePreferencesSchema,
 };

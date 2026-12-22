@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { API_BASE_URL, getAccessToken, refreshAccessToken } from "@/services/api";
-import type { ChatMode, Citation, ConversationItem, MessageItem } from "@/types";
+import type { ChatMode, Citation, ConversationItem, MessageItem, RouteMeta } from "@/types";
 
 export interface StreamCallbacks {
   onMeta?: (data: {
@@ -8,6 +8,7 @@ export interface StreamCallbacks {
     userMessage: MessageItem | null;
     citations: Citation[];
     retrievalMethod: string | null;
+    routeMeta?: RouteMeta;
     model: string;
     mode: ChatMode;
   }) => void;
@@ -17,6 +18,7 @@ export interface StreamCallbacks {
     conversation: ConversationItem;
     assistantMessage: MessageItem;
     citations: Citation[];
+    routeMeta?: RouteMeta;
     model: string;
   }) => void;
   onError?: (message: string) => void;
@@ -27,6 +29,7 @@ export interface StreamChatParams {
   message: string;
   mode: ChatMode;
   selectedDocumentIds: string[];
+  selectedKnowledgeBaseIds?: string[];
   model?: string;
   editMessageId?: string;
   regenerateFromMessageId?: string;

@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/services/api";
 import { cn } from "@/utils/cn";
 import { extractErrorMessage, formatBytes } from "@/utils/format";
-import type { DocumentItem } from "@/types";
+import type { AvailabilityScope, DocumentItem } from "@/types";
 
 interface UploadDropzoneProps {
   maxSizeMb?: number;
   maxPages?: number;
   onUploaded: (docs: DocumentItem[]) => void;
   compact?: boolean;
+  defaultScope?: AvailabilityScope;
 }
 
 export function UploadDropzone({
@@ -20,11 +21,13 @@ export function UploadDropzone({
   maxPages = 200,
   onUploaded,
   compact = false,
+  defaultScope = "current_chat",
 }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [scope, setScope] = useState<AvailabilityScope>(defaultScope);
   const [queuedNames, setQueuedNames] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<{
     type: "success" | "warning" | "error";
@@ -63,6 +66,7 @@ export function UploadDropzone({
       setFeedback(null);
 
       const formData = new FormData();
+      formData.append("availabilityScope", scope);
       valid.forEach((f) => formData.append("files", f));
 
       try {
@@ -106,7 +110,7 @@ export function UploadDropzone({
         if (inputRef.current) inputRef.current.value = "";
       }
     },
-    [maxSizeMb, onUploaded]
+    [maxSizeMb, onUploaded, scope]
   );
 
   return (
@@ -157,10 +161,43 @@ export function UploadDropzone({
         </p>
 
         {!uploading && (
-          <Button type="button" size="sm" variant="outline" className="mt-4">
-            <FileUp className="h-3.5 w-3.5" />
-            Browse Files
-          </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="inline-flex rounded-xl border border-border/70 bg-muted/60 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setScope("current_chat")}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 font-medium transition-all",
+                  scope === "current_chat"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Current Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope("knowledge_base")}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 font-medium transition-all",
+                  scope === "knowledge_base"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Save to Knowledge Base
+              </button>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => inputRef.current?.click()}
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              Browse Files
+            </Button>
+          </div>
         )}
 
         {uploading && (

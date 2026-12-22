@@ -81,9 +81,67 @@ async function retrieveRelevantChunks({
   return res.data;
 }
 
+async function ingestKnowledgeViaAi({
+  userId,
+  knowledgeItemId,
+  knowledgeBaseId,
+  title,
+  description = "",
+  content,
+  category = "General Knowledge",
+  tags = [],
+}) {
+  const res = await aiClient.post(
+    "/api/knowledge/ingest",
+    {
+      userId: String(userId),
+      knowledgeItemId: String(knowledgeItemId),
+      knowledgeBaseId: String(knowledgeBaseId),
+      title,
+      description,
+      content,
+      category,
+      tags,
+      chunkSizeTokens: env.chunkSizeTokens,
+      chunkOverlapTokens: env.chunkOverlapTokens,
+    },
+    { timeout: 30000 }
+  );
+  return res.data;
+}
+
+async function retrieveMultiRagViaAi({
+  userId,
+  query,
+  mode = "auto",
+  documentIds = [],
+  knowledgeBaseIds = [],
+  topK = env.ragTopK,
+  minScore = env.ragMinScore,
+  hasAnyKnowledge = false,
+}) {
+  const res = await aiClient.post(
+    "/api/multi-rag/retrieve",
+    {
+      userId: String(userId),
+      query,
+      mode,
+      documentIds: documentIds.map(String),
+      knowledgeBaseIds: knowledgeBaseIds.map(String),
+      topK,
+      minScore,
+      hasAnyKnowledge,
+    },
+    { timeout: 6000 }
+  );
+  return res.data;
+}
+
 module.exports = {
   checkAiServiceHealth,
   triggerExtraction,
   getJobStatus,
   retrieveRelevantChunks,
+  ingestKnowledgeViaAi,
+  retrieveMultiRagViaAi,
 };

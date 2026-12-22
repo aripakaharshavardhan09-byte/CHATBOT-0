@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
-import { BrandCredit, Logo } from "@/components/brand/Logo";
+import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -141,7 +141,6 @@ export function LoginPage() {
           <ShieldCheck className="h-3.5 w-3.5 text-primary" />
           Strict per-user data isolation & encrypted credentials
         </div>
-        <BrandCredit className="pt-1" />
       </div>
     </div>
   );

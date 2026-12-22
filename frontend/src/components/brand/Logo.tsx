@@ -327,30 +327,6 @@ export function BrandWordmark({
   );
 }
 
-export function BrandCredit({
-  compact = false,
-  className,
-}: {
-  compact?: boolean;
-  className?: string;
-}) {
-  return (
-    <p
-      className={cn(
-        "text-center font-display font-bold uppercase tracking-[0.14em] text-muted-foreground/85 select-none",
-        compact ? "text-[9.5px] py-1.5" : "text-[10.5px] sm:text-[11px]",
-        className
-      )}
-    >
-      DESIGN &amp; DEVELOPED BY{" "}
-      <span className="bg-gradient-to-r from-blue-500 via-sky-400 to-indigo-400 bg-clip-text text-transparent">
-        HARSHA
-      </span>{" "}
-      <span aria-hidden="true">🚀</span>
-    </p>
-  );
-}
-
 export function Logo({
   size = "md",
   showTagline = false,

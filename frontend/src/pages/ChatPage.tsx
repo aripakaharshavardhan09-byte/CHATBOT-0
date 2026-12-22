@@ -41,12 +41,19 @@ export function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const convParam = searchParams.get("c");
   const docParam = searchParams.get("doc");
+  const kbParam = searchParams.get("kb");
+  const modeParam = searchParams.get("mode") as ChatMode | null;
 
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState<ChatMode>(user?.preferences?.defaultMode || "normal");
+  const [mode, setMode] = useState<ChatMode>(
+    modeParam && ["auto", "normal", "document", "knowledge", "hybrid", "mixed"].includes(modeParam)
+      ? modeParam
+      : user?.preferences?.defaultMode || "auto"
+  );
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectedKbIds, setSelectedKbIds] = useState<string[]>(kbParam ? [kbParam] : []);
   const [loadingConv, setLoadingConv] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,13 +92,18 @@ export function ChatPage() {
     return () => clearInterval(timer);
   }, [documents, loadDocuments]);
 
-  // Sync URL ?doc=... for "Start Document Chat"
+  // Sync URL ?doc=... and ?kb=... for "Start Document Chat" / "Ask in Chat"
   useEffect(() => {
     if (docParam) {
       setSelectedDocIds((prev) => (prev.includes(docParam) ? prev : [...prev, docParam]));
       setMode("document");
     }
-  }, [docParam]);
+    if (kbParam) {
+      setSelectedKbIds((prev) => (prev.includes(kbParam) ? prev : [...prev, kbParam]));
+      if (modeParam) setMode(modeParam);
+      else setMode("knowledge");
+    }
+  }, [docParam, kbParam, modeParam]);
 
   // Load messages smoothly when URL conversation ID changes (instant from cache + live NeonDB sync)
   useEffect(() => {
@@ -102,9 +114,10 @@ export function ChatPage() {
       setMessages([]);
       setLoadingConv(false);
       setHeaderTitle("New Chat");
-      if (!docParam) {
+      if (!docParam && !kbParam) {
         setSelectedDocIds([]);
-        setMode(user?.preferences?.defaultMode || "normal");
+        setSelectedKbIds([]);
+        setMode(user?.preferences?.defaultMode || "auto");
       }
       return;
     }
@@ -172,8 +185,14 @@ export function ChatPage() {
 
   useEffect(() => {
     setHeaderModeLabel(
-      mode === "document"
+      mode === "auto"
+        ? "Auto Multi-RAG"
+        : mode === "document"
         ? "Document RAG"
+        : mode === "knowledge"
+        ? "Knowledge RAG"
+        : mode === "hybrid"
+        ? "Hybrid RAG"
         : mode === "mixed"
         ? "Mixed Mode"
         : null
@@ -196,10 +215,13 @@ export function ChatPage() {
     ) => {
       setError(null);
       setStreamStatus(
-        selectedDocIds.length > 0 ? "Reading your document..." : "Thinking..."
+        selectedDocIds.length > 0 || mode === "hybrid"
+          ? "Searching your sources..."
+          : mode === "knowledge"
+          ? "Searching your Knowledge Base..."
+          : "Thinking..."
       );
-      const effectiveMode =
-        selectedDocIds.length === 0 && mode === "document" ? "normal" : mode;
+      const effectiveMode = mode;
 
       const tempUserId = opts?.editMessageId || `temp-user-${Date.now()}`;
       const tempAssistantId = `temp-assistant-${Date.now()}`;
@@ -256,6 +278,7 @@ export function ChatPage() {
           message: promptText,
           mode: effectiveMode,
           selectedDocumentIds: selectedDocIds,
+          selectedKnowledgeBaseIds: selectedKbIds,
           model: activeModel,
           editMessageId: opts?.editMessageId,
           regenerateFromMessageId: opts?.regenerateFromMessageId,
@@ -277,6 +300,7 @@ export function ChatPage() {
                     ...m,
                     conversationId: meta.conversation.id,
                     citations: meta.citations || [],
+                    routeMeta: meta.routeMeta,
                     model: meta.model,
                     mode: meta.mode,
                   };
@@ -325,6 +349,7 @@ export function ChatPage() {
       activeModel,
       mode,
       selectedDocIds,
+      selectedKbIds,
       sendStream,
       setActiveConversationId,
       setHeaderTitle,
@@ -354,11 +379,23 @@ export function ChatPage() {
   };
 
   const handleOpenCitation = (citation: Citation) => {
+    if (!citation.documentId) return;
     setPreviewState({
       open: true,
       documentId: citation.documentId,
       page: citation.pageStart || 1,
     });
+  };
+
+  const handleFeedback = async (messageId: string, feedback: "up" | "down" | null) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, feedback } : m))
+    );
+    try {
+      await api.post(`/chat/messages/${messageId}/feedback`, { feedback });
+    } catch {
+      // Non-fatal
+    }
   };
 
   const handleToggleDocument = (docId: string) => {
@@ -401,6 +438,7 @@ export function ChatPage() {
                 onRegenerate={handleRegenerate}
                 onEditUserMessage={handleEditUserMessage}
                 onOpenCitation={handleOpenCitation}
+                onFeedback={handleFeedback}
               />
             ))}
           </div>

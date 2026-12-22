@@ -14,6 +14,7 @@ const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
 const authRoutes = require("./routes/authRoutes");
 const documentRoutes = require("./routes/documentRoutes");
 const chatRoutes = require("./routes/chatRoutes");
+const knowledgeRoutes = require("./routes/knowledgeRoutes");
 const systemRoutes = require("./routes/systemRoutes");
 
 function createApp() {
@@ -68,6 +69,7 @@ function createApp() {
   app.use("/api", systemRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/documents", documentRoutes);
+  app.use("/api/knowledge", knowledgeRoutes);
   app.use("/api/chat", chatRoutes);
 
   // Serve built React SPA when frontend/dist exists (Render / single-service production)

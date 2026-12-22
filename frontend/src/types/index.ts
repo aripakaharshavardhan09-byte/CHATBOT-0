@@ -1,4 +1,8 @@
-export type ChatMode = "normal" | "document" | "mixed";
+export type ChatMode = "auto" | "normal" | "document" | "knowledge" | "hybrid" | "mixed";
+
+export type EffectiveSource = "document" | "knowledge" | "hybrid" | "general";
+
+export type AvailabilityScope = "current_chat" | "knowledge_base" | "workspace";
 
 export type ProcessingStatus =
   | "uploading"
@@ -76,6 +80,7 @@ export interface DocumentItem {
   processingProgress: number;
   processingMessage: string;
   processingError: string | null;
+  availabilityScope?: AvailabilityScope;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,14 +100,66 @@ export interface DocumentPageContent {
 }
 
 export interface Citation {
-  documentId: string;
+  sourceType?: "document" | "knowledge";
+  knowledgeItemId?: string | null;
+  knowledgeBaseId?: string | null;
+  documentId: string | null;
   documentName: string;
+  category?: string | null;
+  tags?: string[];
+  sourceReference?: string | null;
   pageNumbers: number[];
   pageStart: number | null;
   pageEnd: number | null;
   sectionHeading: string | null;
   snippet: string;
   score: number | null;
+}
+
+export interface RouteMeta {
+  route?: string;
+  effectiveSource?: EffectiveSource;
+  reason?: string;
+  documentCount?: number;
+  knowledgeCount?: number;
+  retrievalMethod?: string;
+  verification?: {
+    grounded: boolean;
+    sourceType: string;
+    confidence: number;
+    invalidPageCitations: number[];
+    note: string;
+  };
+}
+
+export interface KnowledgeBaseItem {
+  id: string;
+  name: string;
+  description: string;
+  visibility: "private" | "workspace";
+  isDefault: boolean;
+  itemCount: number;
+  documentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeItem {
+  id: string;
+  knowledgeBaseId: string;
+  knowledgeBaseName: string | null;
+  title: string;
+  description: string;
+  content: string;
+  category: string;
+  tags: string[];
+  sourceType: "manual" | "note" | "faq" | "qa" | "csv" | "json" | "markdown" | "text";
+  sourceReference: string | null;
+  processingStatus: "queued" | "chunking" | "generating_embeddings" | "indexing" | "completed" | "failed";
+  processingError: string | null;
+  chunkCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface TokenUsage {
@@ -121,6 +178,8 @@ export interface MessageItem {
   citations: Citation[];
   tokenUsage: TokenUsage;
   retrievalMethod?: string | null;
+  routeMeta?: RouteMeta;
+  feedback?: "up" | "down" | null;
   isEdited?: boolean;
   createdAt: string;
   updatedAt?: string;
@@ -131,6 +190,8 @@ export interface ConversationItem {
   title: string;
   mode: ChatMode;
   selectedDocumentIds: string[];
+  selectedKnowledgeBaseIds?: string[];
+  isPinned?: boolean;
   lastMessageAt: string;
   messageCount: number;
   createdAt: string;

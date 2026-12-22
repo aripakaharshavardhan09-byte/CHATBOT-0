@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, MailCheck, RotateCw } from "lucide-react";
-import { BrandCredit, Logo } from "@/components/brand/Logo";
+import { Logo } from "@/components/brand/Logo";
 import { OtpInput } from "@/components/auth/OtpInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -295,7 +295,6 @@ export function RegisterPage() {
             </>
           )}
         </Card>
-        <BrandCredit className="pt-1" />
       </div>
     </div>
   );

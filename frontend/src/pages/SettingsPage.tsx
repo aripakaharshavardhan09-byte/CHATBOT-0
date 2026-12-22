@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
-import { BrandCredit } from "@/components/brand/Logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -200,9 +199,12 @@ export function SettingsPage() {
                 onChange={(e) => setDefaultMode(e.target.value as ChatMode)}
                 className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
               >
+                <option value="auto">Auto Multi-RAG (Recommended)</option>
                 <option value="normal">General AI Chat (No documents)</option>
                 <option value="document">Document RAG (Strict evidence)</option>
-                <option value="mixed">Mixed Mode (Document + General)</option>
+                <option value="knowledge">Knowledge Base RAG</option>
+                <option value="hybrid">Hybrid RAG (Documents + Knowledge)</option>
+                <option value="mixed">Mixed Mode (Evidence + General)</option>
               </select>
             </div>
 
@@ -393,7 +395,6 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
-        <BrandCredit className="pb-2" />
       </div>
     </div>
   );

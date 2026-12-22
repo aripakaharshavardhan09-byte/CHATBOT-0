@@ -117,8 +117,18 @@ export function AppLayout() {
     }
   };
 
+  const handleTogglePinConversation = async (id: string, isPinned: boolean) => {
+    const res = await api.patch(`/chat/conversations/${id}`, { isPinned });
+    const updated = res.data?.data?.conversation;
+    if (updated) {
+      await refreshConversations();
+    }
+  };
+
   const pageTitle =
-    location.pathname.startsWith("/documents")
+    location.pathname.startsWith("/knowledge")
+      ? "Knowledge Base"
+      : location.pathname.startsWith("/documents")
       ? "Document Library"
       : location.pathname.startsWith("/settings")
       ? "Settings"
@@ -163,6 +173,7 @@ export function AppLayout() {
           onSelectConversation={handleSelectConversation}
           onRenameConversation={handleRenameConversation}
           onDeleteConversation={handleDeleteConversation}
+          onTogglePinConversation={handleTogglePinConversation}
         />
       </div>
 
@@ -184,6 +195,7 @@ export function AppLayout() {
               onSelectConversation={handleSelectConversation}
               onRenameConversation={handleRenameConversation}
               onDeleteConversation={handleDeleteConversation}
+              onTogglePinConversation={handleTogglePinConversation}
               onCloseMobile={() => setMobileOpen(false)}
             />
           </div>

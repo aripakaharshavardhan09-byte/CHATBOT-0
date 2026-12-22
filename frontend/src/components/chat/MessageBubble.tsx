@@ -1,5 +1,17 @@
 import { useState } from "react";
-import { Check, Copy, FileText, Pencil, RefreshCw, User, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Database,
+  FileText,
+  Pencil,
+  RefreshCw,
+  ThumbsDown,
+  ThumbsUp,
+  User,
+  X,
+} from "lucide-react";
 import { cn } from "@/utils/cn";
 import { BotMascot, BrandWordmark } from "@/components/brand/Logo";
 import { InlineBotThinking } from "@/components/brand/BotLoader";
@@ -16,6 +28,36 @@ interface MessageBubbleProps {
   onRegenerate?: (messageId: string) => void;
   onEditUserMessage?: (messageId: string, newContent: string) => void;
   onOpenCitation?: (citation: Citation) => void;
+  onFeedback?: (messageId: string, feedback: "up" | "down" | null) => void;
+}
+
+function getSourceBadgeLabel(message: MessageItem): { label: string; className: string } | null {
+  const effective = message.routeMeta?.effectiveSource;
+  if (effective === "hybrid") {
+    return {
+      label: "Hybrid RAG",
+      className: "border-purple-400/30 bg-purple-500/10 text-purple-600 dark:text-purple-300",
+    };
+  }
+  if (effective === "knowledge") {
+    return {
+      label: "Knowledge RAG",
+      className: "border-emerald-400/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
+    };
+  }
+  if (effective === "document" || (!effective && message.mode === "document")) {
+    return {
+      label: "Document RAG",
+      className: "border-primary/25 bg-primary/10 text-primary",
+    };
+  }
+  if (effective === "general" || message.mode === "normal") {
+    return {
+      label: "General AI",
+      className: "border-border/70 bg-muted/70 text-muted-foreground",
+    };
+  }
+  return null;
 }
 
 export function MessageBubble({
@@ -26,11 +68,14 @@ export function MessageBubble({
   onRegenerate,
   onEditUserMessage,
   onOpenCitation,
+  onFeedback,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
+  const [sourcesExpanded, setSourcesExpanded] = useState(true);
+  const sourceBadge = getSourceBadgeLabel(message);
 
   const handleCopy = async () => {
     try {
@@ -142,9 +187,9 @@ export function MessageBubble({
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground sm:hidden">
           <BrandWordmark size="xs" />
-          {message.mode !== "normal" && (
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
-              {message.mode === "document" ? "Document RAG" : "Mixed Mode"}
+          {sourceBadge && (
+            <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold", sourceBadge.className)}>
+              {sourceBadge.label}
             </span>
           )}
         </div>
@@ -153,9 +198,9 @@ export function MessageBubble({
       <div className="min-w-0 flex-1 space-y-2.5 sm:space-y-3">
         <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
           <BrandWordmark size="xs" />
-          {message.mode !== "normal" && (
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
-              {message.mode === "document" ? "Document RAG" : "Mixed Mode"}
+          {sourceBadge && (
+            <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", sourceBadge.className)}>
+              {sourceBadge.label}
             </span>
           )}
         </div>
@@ -170,43 +215,66 @@ export function MessageBubble({
 
         {message.citations && message.citations.length > 0 && (
           <div className="space-y-2 border-t border-border/50 pt-2.5">
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              Sources & Citations
-            </div>
-            <div className="flex flex-wrap gap-1.5 sm:gap-2">
-              {message.citations.map((citation, idx) => {
-                const pageLabel =
-                  citation.pageStart != null
+            <button
+              type="button"
+              onClick={() => setSourcesExpanded((v) => !v)}
+              className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+            >
+              <span>Sources &amp; Citations ({message.citations.length})</span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform",
+                  sourcesExpanded ? "rotate-0" : "-rotate-90"
+                )}
+              />
+            </button>
+            {sourcesExpanded && (
+              <div className="flex flex-wrap gap-1.5 sm:gap-2">
+                {message.citations.map((citation, idx) => {
+                  const isKb = citation.sourceType === "knowledge";
+                  const badgeText = isKb
+                    ? citation.category || "Knowledge Base"
+                    : citation.pageStart != null
                     ? citation.pageEnd != null && citation.pageEnd !== citation.pageStart
                       ? `Pages ${citation.pageStart}-${citation.pageEnd}`
                       : `Page ${citation.pageStart}`
                     : "Page N/A";
-                return (
-                  <button
-                    key={`${citation.documentId}-${citation.pageStart}-${idx}`}
-                    type="button"
-                    onClick={() => onOpenCitation?.(citation)}
-                    className={cn(
-                      "glass-card glass-card-interactive inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-[11.5px] sm:gap-2 sm:px-3 sm:text-xs"
-                    )}
-                    title={citation.snippet || "Open source page"}
-                  >
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span className="max-w-[155px] truncate font-medium text-foreground sm:max-w-[210px]">
-                      {citation.documentName}
-                    </span>
-                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary sm:text-[10.5px]">
-                      {pageLabel}
-                    </span>
-                    {citation.sectionHeading && (
-                      <span className="hidden max-w-[160px] truncate text-muted-foreground md:inline">
-                        · {citation.sectionHeading}
+                  return (
+                    <button
+                      key={`${citation.sourceType || "doc"}-${citation.documentId || citation.knowledgeItemId}-${citation.pageStart}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        if (!isKb && citation.documentId) onOpenCitation?.(citation);
+                      }}
+                      className={cn(
+                        "glass-card glass-card-interactive inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-[11.5px] sm:gap-2 sm:px-3 sm:text-xs",
+                        isKb && "cursor-default"
+                      )}
+                      title={citation.snippet || (isKb ? "Knowledge Base source" : "Open source page")}
+                    >
+                      {isKb ? (
+                        <Database className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      )}
+                      <span className="max-w-[155px] truncate font-medium text-foreground sm:max-w-[210px]">
+                        {citation.documentName}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:text-[10.5px]",
+                          isKb
+                            ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300"
+                            : "bg-primary/10 text-primary"
+                        )}
+                      >
+                        {badgeText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -238,6 +306,32 @@ export function MessageBubble({
                 <RefreshCw className="h-3.5 w-3.5" />
                 Regenerate
               </button>
+            )}
+            {onFeedback && !message.id.startsWith("temp-") && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onFeedback(message.id, message.feedback === "up" ? null : "up")}
+                  className={cn(
+                    "press-motion inline-flex items-center rounded-lg p-1.5 text-muted-foreground hover:bg-white/60 hover:text-emerald-600 dark:hover:bg-white/10",
+                    message.feedback === "up" && "text-emerald-600"
+                  )}
+                  title="Helpful"
+                >
+                  <ThumbsUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFeedback(message.id, message.feedback === "down" ? null : "down")}
+                  className={cn(
+                    "press-motion inline-flex items-center rounded-lg p-1.5 text-muted-foreground hover:bg-white/60 hover:text-red-500 dark:hover:bg-white/10",
+                    message.feedback === "down" && "text-red-500"
+                  )}
+                  title="Not helpful"
+                >
+                  <ThumbsDown className="h-3.5 w-3.5" />
+                </button>
+              </>
             )}
             {message.tokenUsage?.totalTokens > 0 && (
               <span className="ml-auto text-[11px] text-muted-foreground/75">

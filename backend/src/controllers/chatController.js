@@ -10,9 +10,25 @@ const {
 } = require("../services/groqService");
 const {
   validateOwnedDocuments,
-  retrieveContextForChat,
 } = require("../services/ragService");
+const {
+  runMultiRag,
+  verifyAnswerGroundingLight,
+} = require("../services/queryRouter");
 const { buildMessages, buildCitations } = require("../utils/promptBuilder");
+
+async function validateOwnedKnowledgeBases(userId, kbIds = []) {
+  if (!kbIds || kbIds.length === 0) return [];
+  const uniqueIds = [...new Set(kbIds.map(String))];
+  const res = await query(
+    `SELECT * FROM knowledge_bases WHERE owner_id = $1::uuid AND id = ANY($2::uuid[])`,
+    [userId, uniqueIds]
+  );
+  if (res.rows.length !== uniqueIds.length) {
+    throw ApiError.forbidden("One or more selected knowledge bases do not belong to your account.");
+  }
+  return res.rows;
+}
 
 function assertValidUUID(id, label = "conversation ID") {
   if (!uuidRegex.test(String(id || ""))) {
@@ -51,7 +67,7 @@ const listConversations = asyncHandler(async (req, res) => {
     query(
       `SELECT * FROM conversations
        WHERE ${whereClause}
-       ORDER BY last_message_at DESC, updated_at DESC
+       ORDER BY is_pinned DESC, last_message_at DESC, updated_at DESC
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset]
     ),
@@ -74,17 +90,25 @@ const listConversations = asyncHandler(async (req, res) => {
 });
 
 const createConversation = asyncHandler(async (req, res) => {
-  const { title = "New Chat", mode = "normal", selectedDocumentIds = [] } = req.body;
+  const {
+    title = "New Chat",
+    mode = "auto",
+    selectedDocumentIds = [],
+    selectedKnowledgeBaseIds = [],
+  } = req.body;
 
-  const ownedDocs = await validateOwnedDocuments(req.userId, selectedDocumentIds);
-  const effectiveMode = ownedDocs.length > 0 && mode === "normal" ? "document" : mode;
+  const [ownedDocs, ownedKbs] = await Promise.all([
+    validateOwnedDocuments(req.userId, selectedDocumentIds),
+    validateOwnedKnowledgeBases(req.userId, selectedKnowledgeBaseIds),
+  ]);
   const docIds = ownedDocs.map((d) => d.id);
+  const kbIds = ownedKbs.map((k) => k.id);
 
   const inserted = await query(
-    `INSERT INTO conversations (user_id, title, mode, selected_document_ids, last_message_at)
-     VALUES ($1::uuid, $2, $3, $4::uuid[], NOW())
+    `INSERT INTO conversations (user_id, title, mode, selected_document_ids, selected_knowledge_base_ids, last_message_at)
+     VALUES ($1::uuid, $2, $3, $4::uuid[], $5::uuid[], NOW())
      RETURNING *`,
-    [req.userId, title, effectiveMode, docIds]
+    [req.userId, title, mode, docIds, kbIds]
   );
 
   res.status(201).json({
@@ -122,23 +146,32 @@ const updateConversation = asyncHandler(async (req, res) => {
   let nextTitle = conv.title;
   let nextMode = conv.mode;
   let nextDocIds = conv.selected_document_ids || [];
+  let nextKbIds = conv.selected_knowledge_base_ids || [];
+  let nextPinned = Boolean(conv.is_pinned);
 
   if (req.body.title !== undefined) nextTitle = req.body.title;
   if (req.body.selectedDocumentIds !== undefined) {
     const ownedDocs = await validateOwnedDocuments(req.userId, req.body.selectedDocumentIds);
     nextDocIds = ownedDocs.map((d) => d.id);
   }
+  if (req.body.selectedKnowledgeBaseIds !== undefined) {
+    const ownedKbs = await validateOwnedKnowledgeBases(req.userId, req.body.selectedKnowledgeBaseIds);
+    nextKbIds = ownedKbs.map((k) => k.id);
+  }
   if (req.body.mode !== undefined) nextMode = req.body.mode;
+  if (req.body.isPinned !== undefined) nextPinned = Boolean(req.body.isPinned);
 
   const updated = await query(
     `UPDATE conversations
      SET title = $1,
          mode = $2,
          selected_document_ids = $3::uuid[],
+         selected_knowledge_base_ids = $4::uuid[],
+         is_pinned = $5,
          updated_at = NOW()
-     WHERE id = $4::uuid AND user_id = $5::uuid
+     WHERE id = $6::uuid AND user_id = $7::uuid
      RETURNING *`,
-    [nextTitle, nextMode, nextDocIds, conv.id, req.userId]
+    [nextTitle, nextMode, nextDocIds, nextKbIds, nextPinned, conv.id, req.userId]
   );
 
   res.json({
@@ -201,6 +234,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     message,
     mode: requestedMode,
     selectedDocumentIds: requestedDocIds,
+    selectedKnowledgeBaseIds: requestedKbIds,
     model: requestedModel,
     temperature,
     stream = true,
@@ -220,27 +254,38 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     }
     conversation = convRes.rows[0];
   } else {
-    const ownedDocs = await validateOwnedDocuments(req.userId, requestedDocIds || []);
-    const initialMode = requestedMode || (ownedDocs.length > 0 ? "document" : "normal");
+    const [ownedDocs, ownedKbs] = await Promise.all([
+      validateOwnedDocuments(req.userId, requestedDocIds || []),
+      validateOwnedKnowledgeBases(req.userId, requestedKbIds || []),
+    ]);
+    const initialMode = requestedMode || "auto";
     const inserted = await query(
-      `INSERT INTO conversations (user_id, title, mode, selected_document_ids, last_message_at)
-       VALUES ($1::uuid, $2, $3, $4::uuid[], NOW())
+      `INSERT INTO conversations (user_id, title, mode, selected_document_ids, selected_knowledge_base_ids, last_message_at)
+       VALUES ($1::uuid, $2, $3, $4::uuid[], $5::uuid[], NOW())
        RETURNING *`,
-      [req.userId, generateTitleFromMessage(message), initialMode, ownedDocs.map((d) => d.id)]
+      [
+        req.userId,
+        generateTitleFromMessage(message),
+        initialMode,
+        ownedDocs.map((d) => d.id),
+        ownedKbs.map((k) => k.id),
+      ]
     );
     conversation = inserted.rows[0];
   }
 
-  // 2. Resolve document selection & mode
+  // 2. Resolve document & knowledge base selection + mode
   const effectiveDocIds =
     requestedDocIds !== undefined
       ? (await validateOwnedDocuments(req.userId, requestedDocIds)).map((d) => d.id)
       : (conversation.selected_document_ids || []).map(String);
 
-  let effectiveMode = requestedMode || conversation.mode || "normal";
-  if (effectiveDocIds.length === 0 && effectiveMode === "document") {
-    effectiveMode = "normal";
-  }
+  const effectiveKbIds =
+    requestedKbIds !== undefined
+      ? (await validateOwnedKnowledgeBases(req.userId, requestedKbIds)).map((k) => k.id)
+      : (conversation.selected_knowledge_base_ids || []).map(String);
+
+  const effectiveMode = requestedMode || conversation.mode || "auto";
 
   const nextTitle =
     conversation.title === "New Chat" && message
@@ -326,10 +371,11 @@ const sendChatMessage = asyncHandler(async (req, res) => {
   }
   const historyMessages = [...historyRes.rows].reverse();
 
-  // 5. Retrieve document evidence (for SSE, start headers early so live wait status streams cleanly!)
+  // 5. Multi-RAG Query Routing & Parallel Retrieval (Documents + Knowledge Base + General AI)
   let retrievedChunks = [];
   let retrievalMethod = null;
   let citations = [];
+  let routeMeta = { route: "general", effectiveSource: "general", reason: "" };
   let abortController = null;
   let clientClosed = false;
   let sseStarted = false;
@@ -356,6 +402,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
       userMessage: mapMessage(userMessageRow),
       citations: [],
       retrievalMethod: null,
+      routeMeta,
       model: resolveModel(requestedModel || req.user.preferences?.preferredModel),
       mode: effectiveMode,
     });
@@ -366,56 +413,65 @@ const sendChatMessage = asyncHandler(async (req, res) => {
   }
 
   let docFailureMessage = null;
-  if ((effectiveMode === "document" || effectiveMode === "mixed") && effectiveDocIds.length > 0) {
-    try {
-      const rag = await retrieveContextForChat({
-        userId: req.userId,
-        query: promptText,
-        documentIds: effectiveDocIds,
-        historyMessages,
-        onStatus: stream
-          ? (msg) => {
-              if (!clientClosed) writeSSE(res, "status", { message: msg });
-            }
-          : undefined,
-      });
-      retrievedChunks = rag.chunks;
-      retrievalMethod = rag.retrievalMethod;
-      citations = buildCitations(retrievedChunks);
+  try {
+    const rag = await runMultiRag({
+      userId: req.userId,
+      query: promptText,
+      mode: effectiveMode,
+      documentIds: effectiveDocIds,
+      knowledgeBaseIds: effectiveKbIds,
+      historyMessages,
+      onStatus: stream
+        ? (msg) => {
+            if (!clientClosed) writeSSE(res, "status", { message: msg });
+          }
+        : undefined,
+    });
+    retrievedChunks = rag.chunks || [];
+    retrievalMethod = rag.retrievalMethod;
+    citations = buildCitations(retrievedChunks);
+    routeMeta = {
+      route: rag.route,
+      effectiveSource: rag.effectiveSource,
+      reason: rag.reason,
+      documentCount: rag.documentCount || 0,
+      knowledgeCount: rag.knowledgeCount || 0,
+      retrievalMethod: rag.retrievalMethod,
+    };
 
-      if (rag.retrievalMethod === "documents_failed") {
-        const failedNames = (rag.failedDocs || [])
-          .map((d) => `${d.original_file_name} (${d.processing_error || "processing failed"})`)
-          .join(", ");
-        docFailureMessage = `I couldn't read the selected document yet because processing failed: ${failedNames}. Please retry processing in the Document Library.`;
-      } else if (rag.retrievalMethod === "documents_not_ready") {
-        docFailureMessage =
-          "Your document is still being extracted and indexed. Please wait a moment for processing to reach 100% and ask again.";
-      }
-    } catch (err) {
-      if (err.statusCode === 403) {
-        if (sseStarted) {
-          writeSSE(res, "error", { code: "FORBIDDEN", message: err.message });
-          return res.end();
-        }
-        throw err;
-      }
-      const msg = `Document retrieval service is unavailable: ${err.response?.data?.detail || err.message}`;
+    if (rag.retrievalMethod === "documents_failed") {
+      const failedNames = (rag.failedDocs || [])
+        .map((d) => `${d.original_file_name} (${d.processing_error || "processing failed"})`)
+        .join(", ");
+      docFailureMessage = `I couldn't read the selected document yet because processing failed: ${failedNames}. Please retry processing in the Document Library.`;
+    } else if (rag.retrievalMethod === "documents_not_ready") {
+      docFailureMessage =
+        "Your document is still being extracted and indexed. Please wait a moment for processing to reach 100% and ask again.";
+    }
+  } catch (err) {
+    if (err.statusCode === 403) {
       if (sseStarted) {
-        writeSSE(res, "error", { code: "RAG_UNAVAILABLE", message: msg });
+        writeSSE(res, "error", { code: "FORBIDDEN", message: err.message });
         return res.end();
       }
-      throw new ApiError(503, msg, "RAG_UNAVAILABLE");
+      throw err;
     }
+    const msg = `Retrieval service is unavailable: ${err.response?.data?.detail || err.message}`;
+    if (sseStarted) {
+      writeSSE(res, "error", { code: "RAG_UNAVAILABLE", message: msg });
+      return res.end();
+    }
+    throw new ApiError(503, msg, "RAG_UNAVAILABLE");
   }
 
-  // Push updated citations to SSE client once retrieval completes
+  // Push updated citations & route metadata to SSE client once retrieval completes
   if (sseStarted && !clientClosed) {
     writeSSE(res, "meta", {
       conversation: mapConversation(conversation),
       userMessage: mapMessage(userMessageRow),
       citations,
       retrievalMethod,
+      routeMeta,
       model: resolveModel(requestedModel || req.user.preferences?.preferredModel),
       mode: effectiveMode,
     });
@@ -470,6 +526,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
 
   const llmMessages = buildMessages({
     mode: effectiveMode,
+    effectiveSource: routeMeta.effectiveSource,
     historyMessages,
     userMessage: promptText,
     retrievedChunks,
@@ -482,11 +539,12 @@ const sendChatMessage = asyncHandler(async (req, res) => {
      SET title = $1,
          mode = $2,
          selected_document_ids = $3::uuid[],
+         selected_knowledge_base_ids = $4::uuid[],
          last_message_at = NOW(),
          updated_at = NOW()
-     WHERE id = $4::uuid AND user_id = $5::uuid
+     WHERE id = $5::uuid AND user_id = $6::uuid
      RETURNING *`,
-    [nextTitle, effectiveMode, effectiveDocIds, conversation.id, req.userId]
+    [nextTitle, effectiveMode, effectiveDocIds, effectiveKbIds, conversation.id, req.userId]
   );
   conversation = convUpd.rows[0];
 
@@ -498,10 +556,17 @@ const sendChatMessage = asyncHandler(async (req, res) => {
       temperature,
     });
 
+    const verification = verifyAnswerGroundingLight(
+      completion.content,
+      retrievedChunks,
+      routeMeta.effectiveSource
+    );
+    const fullRouteMeta = { ...routeMeta, verification };
+
     const asstRes = await query(
       `INSERT INTO messages
-         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method)
-       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8)
+         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta)
+       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)
        RETURNING *`,
       [
         req.userId,
@@ -512,6 +577,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
         JSON.stringify(citations),
         JSON.stringify(completion.tokenUsage),
         retrievalMethod,
+        JSON.stringify(fullRouteMeta),
       ]
     );
 
@@ -561,10 +627,17 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     const finalContent =
       completion.content || (clientClosed ? "[Generation stopped]" : "I couldn't generate a response. Please try again.");
 
+    const verification = verifyAnswerGroundingLight(
+      finalContent,
+      retrievedChunks,
+      routeMeta.effectiveSource
+    );
+    const fullRouteMeta = { ...routeMeta, verification };
+
     const asstRes = await query(
       `INSERT INTO messages
-         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method)
-       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8)
+         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta)
+       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)
        RETURNING *`,
       [
         req.userId,
@@ -575,6 +648,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
         JSON.stringify(citations),
         JSON.stringify(completion.tokenUsage),
         retrievalMethod,
+        JSON.stringify(fullRouteMeta),
       ]
     );
 
@@ -596,6 +670,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
         conversation: mapConversation(finalConvRes.rows[0]),
         assistantMessage: mapMessage(asstRes.rows[0]),
         citations,
+        routeMeta: fullRouteMeta,
         tokenUsage: completion.tokenUsage,
         model: completion.model,
       });
@@ -613,6 +688,25 @@ const sendChatMessage = asyncHandler(async (req, res) => {
   }
 });
 
+const submitMessageFeedback = asyncHandler(async (req, res) => {
+  assertValidUUID(req.params.id, "message ID");
+  const { feedback } = req.body;
+  const upd = await query(
+    `UPDATE messages
+     SET feedback = $1, updated_at = NOW()
+     WHERE id = $2::uuid AND user_id = $3::uuid AND role = 'assistant'
+     RETURNING *`,
+    [feedback, req.params.id, req.userId]
+  );
+  if (upd.rows.length === 0) {
+    throw ApiError.notFound("Message not found.");
+  }
+  res.json({
+    success: true,
+    data: { message: mapMessage(upd.rows[0]) },
+  });
+});
+
 module.exports = {
   listConversations,
   createConversation,
@@ -621,4 +715,5 @@ module.exports = {
   deleteConversation,
   getConversationMessages,
   sendChatMessage,
+  submitMessageFeedback,
 };

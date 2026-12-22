@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { FileText, Loader2, Paperclip, Send, Square, X } from "lucide-react";
-import { BrandCredit } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
 import type { ChatMode, DocumentItem } from "@/types";
@@ -134,12 +133,14 @@ export function ChatInput({
                 <span className="hidden sm:inline">Attach doc</span>
               </Button>
 
-              <div className="inline-flex rounded-xl border border-white/40 bg-muted/55 p-0.5 text-[11px] backdrop-blur dark:border-white/10">
+              <div className="inline-flex overflow-x-auto rounded-xl border border-white/40 bg-muted/55 p-0.5 text-[10.5px] backdrop-blur sm:text-[11px] dark:border-white/10">
                 {(
                   [
+                    { id: "auto", label: "Auto" },
+                    { id: "document", label: "Docs" },
+                    { id: "knowledge", label: "Knowledge" },
+                    { id: "hybrid", label: "Hybrid" },
                     { id: "normal", label: "General" },
-                    { id: "document", label: "Document" },
-                    { id: "mixed", label: "Mixed" },
                   ] as const
                 ).map((item) => (
                   <button
@@ -147,7 +148,7 @@ export function ChatInput({
                     type="button"
                     onClick={() => onModeChange(item.id)}
                     className={cn(
-                      "press-motion rounded-lg px-2 py-1 font-semibold transition-all sm:px-2.5",
+                      "press-motion shrink-0 rounded-lg px-2 py-1 font-semibold transition-all sm:px-2.5",
                       mode === item.id
                         ? "bg-card text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
@@ -186,7 +187,17 @@ export function ChatInput({
           </div>
         </div>
 
-        <BrandCredit className="pt-0.5" />
+        <p className="text-center text-[10.5px] text-muted-foreground/80">
+          {mode === "auto"
+            ? "Auto Multi-RAG: Routes intelligently across your documents, Knowledge Base, and general AI."
+            : mode === "document"
+            ? "Document Mode: Grounded strictly in your selected document evidence with page citations."
+            : mode === "knowledge"
+            ? "Knowledge Mode: Searches your persistent NeonDB Knowledge Base & linked documents."
+            : mode === "hybrid"
+            ? "Hybrid Mode: Combines uploaded documents and Knowledge Base entries in parallel."
+            : "General AI Mode: Uses general model knowledge (not verified against your private files)."}
+        </p>
       </div>
     </div>
   );

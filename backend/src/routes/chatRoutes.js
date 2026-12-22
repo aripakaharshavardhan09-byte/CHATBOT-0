@@ -7,6 +7,7 @@ const {
   createConversationSchema,
   updateConversationSchema,
   chatRequestSchema,
+  feedbackSchema,
 } = require("../utils/validators");
 
 const router = express.Router();
@@ -28,5 +29,10 @@ router.patch(
 );
 router.delete("/conversations/:id", chatController.deleteConversation);
 router.get("/conversations/:id/messages", chatController.getConversationMessages);
+router.post(
+  "/messages/:id/feedback",
+  validate(feedbackSchema),
+  chatController.submitMessageFeedback
+);
 
 module.exports = router;

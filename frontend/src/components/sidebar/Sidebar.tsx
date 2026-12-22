@@ -3,10 +3,12 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   Check,
   ChevronDown,
+  Database,
   FileText,
   LogOut,
   MessageSquare,
   Pencil,
+  Pin,
   Plus,
   Search,
   Settings,
@@ -14,7 +16,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { BrandCredit, Logo } from "@/components/brand/Logo";
+import { Logo } from "@/components/brand/Logo";
 import { SearchMotionPill } from "@/components/brand/BotLoader";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -33,6 +35,7 @@ interface SidebarProps {
   onSelectConversation: (id: string) => void;
   onRenameConversation: (id: string, title: string) => Promise<void>;
   onDeleteConversation: (id: string) => Promise<void>;
+  onTogglePinConversation?: (id: string, isPinned: boolean) => Promise<void>;
   onCloseMobile?: () => void;
 }
 
@@ -46,6 +49,7 @@ export function Sidebar({
   onSelectConversation,
   onRenameConversation,
   onDeleteConversation,
+  onTogglePinConversation,
   onCloseMobile,
 }: SidebarProps) {
   const { user, logout } = useAuth();
@@ -259,6 +263,22 @@ export function Sidebar({
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                              {onTogglePinConversation && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onTogglePinConversation(conv.id, !conv.isPinned);
+                                  }}
+                                  className={cn(
+                                    "rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-primary",
+                                    conv.isPinned && "text-primary"
+                                  )}
+                                  title={conv.isPinned ? "Unpin chat" : "Pin chat"}
+                                >
+                                  <Pin className="h-3 w-3" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => handleStartEdit(conv, e)}
@@ -271,7 +291,9 @@ export function Sidebar({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onDeleteConversation(conv.id);
+                                  if (window.confirm(`Delete "${conv.title}"?`)) {
+                                    onDeleteConversation(conv.id);
+                                  }
                                 }}
                                 className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
                                 title="Delete chat"
@@ -294,6 +316,21 @@ export function Sidebar({
       <Separator className="opacity-60" />
 
       <nav className="space-y-0.5 p-2.5">
+        <NavLink
+          to="/knowledge"
+          onClick={() => onCloseMobile?.()}
+          className={({ isActive }) =>
+            cn(
+              "press-motion flex items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-all",
+              isActive
+                ? "border-primary/25 bg-primary/12 text-foreground shadow-sm"
+                : "border-transparent text-muted-foreground hover:border-white/40 hover:bg-white/45 hover:text-foreground dark:hover:border-white/10 dark:hover:bg-white/5"
+            )
+          }
+        >
+          <Database className="h-4 w-4" />
+          Knowledge Base
+        </NavLink>
         <NavLink
           to="/documents"
           onClick={() => onCloseMobile?.()}
@@ -356,7 +393,6 @@ export function Sidebar({
           <LogOut className="h-4 w-4" />
         </Button>
       </div>
-      <BrandCredit compact className="border-t border-border/40 bg-background/20" />
     </aside>
   );
 }

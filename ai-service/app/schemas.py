@@ -138,3 +138,41 @@ class JobStatusResponse(BaseModel):
     extractionReport: Optional[ExtractionReport] = None
     error: Optional[str] = None
     updatedAt: str
+
+
+class KnowledgeIngestRequest(BaseModel):
+    userId: str
+    knowledgeItemId: str
+    knowledgeBaseId: str
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    content: str = Field(..., min_length=1, max_length=200000)
+    category: str = Field(default="General Knowledge", max_length=80)
+    tags: List[str] = Field(default_factory=list, max_length=30)
+    chunkSizeTokens: Optional[int] = Field(default=None, ge=100, le=4000)
+    chunkOverlapTokens: Optional[int] = Field(default=None, ge=0, le=1000)
+
+
+class KnowledgeRetrieveRequest(BaseModel):
+    userId: str
+    query: str = Field(..., min_length=1, max_length=4000)
+    knowledgeBaseIds: List[str] = Field(default_factory=list)
+    topK: int = Field(default=6, ge=1, le=30)
+    minScore: float = Field(default=0.18, ge=0.0, le=1.0)
+
+
+class MultiRagRetrieveRequest(BaseModel):
+    userId: str
+    query: str = Field(..., min_length=1, max_length=4000)
+    mode: str = Field(default="auto")
+    documentIds: List[str] = Field(default_factory=list)
+    knowledgeBaseIds: List[str] = Field(default_factory=list)
+    topK: int = Field(default=8, ge=1, le=30)
+    minScore: float = Field(default=0.2, ge=0.0, le=1.0)
+    hasAnyKnowledge: bool = False
+
+
+class VerifyAnswerRequest(BaseModel):
+    answer: str
+    chunks: List[Dict[str, Any]] = Field(default_factory=list)
+    effectiveSource: str = "general"
