@@ -98,6 +98,112 @@ export function Sidebar({
     navigate("/login");
   };
 
+  const pinnedConversations = conversations.filter((c) => c.isPinned);
+  const recentConversations = conversations.filter((c) => !c.isPinned);
+
+  const renderConversationRow = (conv: ConversationItem) => {
+    const isActive = conv.id === activeConversationId;
+    const isEditing = editingId === conv.id;
+    return (
+      <li key={conv.id}>
+        <div
+          onClick={() => {
+            if (!isEditing) {
+              onSelectConversation(conv.id);
+              onCloseMobile?.();
+            }
+          }}
+          className={cn(
+            "press-motion group flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-all",
+            isActive
+              ? "border-primary/25 bg-primary/12 text-foreground shadow-sm backdrop-blur-md dark:bg-primary/20"
+              : "border-transparent text-foreground/85 hover:border-white/40 hover:bg-white/45 dark:hover:border-white/10 dark:hover:bg-white/5"
+          )}
+        >
+          <MessageSquare
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 transition-colors",
+              isActive ? "text-primary" : "opacity-65"
+            )}
+          />
+          {isEditing ? (
+            <div
+              className="flex min-w-0 flex-1 items-center gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                autoFocus
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleSaveEdit(conv.id);
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                className="w-full rounded-lg border bg-background/90 px-2 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              <button
+                type="button"
+                onClick={() => handleSaveEdit(conv.id)}
+                className="rounded-md p-1 text-emerald-600 hover:bg-background"
+              >
+                <Check className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium">{conv.title}</div>
+                <div className="text-[10.5px] text-muted-foreground">
+                  {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
+                  {conv.selectedDocumentIds?.length > 0 && " · Doc"}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                {onTogglePinConversation && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTogglePinConversation(conv.id, !conv.isPinned);
+                    }}
+                    className={cn(
+                      "rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-primary",
+                      conv.isPinned && "text-primary"
+                    )}
+                    title={conv.isPinned ? "Unpin chat" : "Pin chat"}
+                  >
+                    <Pin className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => handleStartEdit(conv, e)}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                  title="Rename chat"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (window.confirm(`Delete "${conv.title}"?`)) {
+                      onDeleteConversation(conv.id);
+                    }
+                  }}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
+                  title="Delete chat"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <aside className="glass-surface flex h-full w-[276px] shrink-0 flex-col border-r">
       {/* Top 3D Logo Bar */}
@@ -167,148 +273,64 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Scrollable Recent Chats */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5">
-        <button
-          type="button"
-          onClick={toggleHistory}
-          aria-expanded={showHistoryList}
-          className="press-motion flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground/90 transition-colors hover:bg-white/40 hover:text-foreground dark:hover:bg-white/5"
-        >
-          <span className="flex items-center gap-1.5">
-            <span>Recent Chats</span>
-            {conversations.length > 0 && !showHistoryList && (
-              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-primary">
-                {conversations.length}
-              </span>
-            )}
-          </span>
-          <ChevronDown
+      {/* Scrollable Pinned & Recent Chats */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 space-y-2">
+        {pinnedConversations.length > 0 && (
+          <div>
+            <div className="flex items-center gap-1.5 px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider text-primary/90">
+              <Pin className="h-3 w-3" />
+              <span>Pinned Chats</span>
+            </div>
+            <ul className="space-y-1">
+              {pinnedConversations.map(renderConversationRow)}
+            </ul>
+          </div>
+        )}
+
+        <div>
+          <button
+            type="button"
+            onClick={toggleHistory}
+            aria-expanded={showHistoryList}
+            className="press-motion flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground/90 transition-colors hover:bg-white/40 hover:text-foreground dark:hover:bg-white/5"
+          >
+            <span className="flex items-center gap-1.5">
+              <span>Recent Chats</span>
+              {recentConversations.length > 0 && !showHistoryList && (
+                <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-primary">
+                  {recentConversations.length}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              className={cn(
+                "h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out",
+                showHistoryList ? "rotate-0" : "-rotate-90"
+              )}
+            />
+          </button>
+
+          <div
             className={cn(
-              "h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out",
-              showHistoryList ? "rotate-0" : "-rotate-90"
+              "grid transition-[grid-template-rows,opacity] duration-250 ease-out",
+              showHistoryList ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
             )}
-          />
-        </button>
-
-        <div
-          className={cn(
-            "grid transition-[grid-template-rows,opacity] duration-250 ease-out",
-            showHistoryList ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-          )}
-        >
-          <div className="overflow-hidden pt-1">
-            {conversations.length === 0 ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                {searchQuery ? "No matching chats found." : "No conversations yet. Start a new chat!"}
-              </p>
-            ) : (
-              <ul className="space-y-1">
-                {conversations.map((conv) => {
-                  const isActive = conv.id === activeConversationId;
-                  const isEditing = editingId === conv.id;
-
-                  return (
-                    <li key={conv.id}>
-                      <div
-                        onClick={() => {
-                          if (!isEditing) {
-                            onSelectConversation(conv.id);
-                            onCloseMobile?.();
-                          }
-                        }}
-                        className={cn(
-                          "press-motion group flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-all",
-                          isActive
-                            ? "border-primary/25 bg-primary/12 text-foreground shadow-sm backdrop-blur-md dark:bg-primary/20"
-                            : "border-transparent text-foreground/85 hover:border-white/40 hover:bg-white/45 dark:hover:border-white/10 dark:hover:bg-white/5"
-                        )}
-                      >
-                        <MessageSquare
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0 transition-colors",
-                            isActive ? "text-primary" : "opacity-65"
-                          )}
-                        />
-                        {isEditing ? (
-                          <div
-                            className="flex min-w-0 flex-1 items-center gap-1"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <input
-                              autoFocus
-                              value={editTitle}
-                              onChange={(e) => setEditTitle(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") handleSaveEdit(conv.id);
-                                if (e.key === "Escape") setEditingId(null);
-                              }}
-                              className="w-full rounded-lg border bg-background/90 px-2 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEdit(conv.id)}
-                              className="rounded-md p-1 text-emerald-600 hover:bg-background"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[13px] font-medium">{conv.title}</div>
-                              <div className="text-[10.5px] text-muted-foreground">
-                                {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
-                                {conv.selectedDocumentIds?.length > 0 && " · Doc"}
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                              {onTogglePinConversation && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onTogglePinConversation(conv.id, !conv.isPinned);
-                                  }}
-                                  className={cn(
-                                    "rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-primary",
-                                    conv.isPinned && "text-primary"
-                                  )}
-                                  title={conv.isPinned ? "Unpin chat" : "Pin chat"}
-                                >
-                                  <Pin className="h-3 w-3" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => handleStartEdit(conv, e)}
-                                className="rounded-md p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
-                                title="Rename chat"
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (window.confirm(`Delete "${conv.title}"?`)) {
-                                    onDeleteConversation(conv.id);
-                                  }
-                                }}
-                                className="rounded-md p-1 text-muted-foreground hover:bg-red-50/80 hover:text-red-600 dark:hover:bg-red-950/50"
-                                title="Delete chat"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+          >
+            <div className="overflow-hidden pt-1">
+              {recentConversations.length === 0 ? (
+                <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                  {searchQuery
+                    ? "No matching chats found."
+                    : pinnedConversations.length > 0
+                    ? "No other recent chats."
+                    : "No conversations yet. Start a new chat!"}
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {recentConversations.map(renderConversationRow)}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -344,7 +366,7 @@ export function Sidebar({
           }
         >
           <FileText className="h-4 w-4" />
-          Documents
+          My Documents
         </NavLink>
         <NavLink
           to="/documents?upload=1"

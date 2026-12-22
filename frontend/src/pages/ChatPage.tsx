@@ -475,8 +475,7 @@ export function ChatPage() {
           <DialogHeader>
             <DialogTitle>Attach or Upload Documents</DialogTitle>
             <DialogDescription>
-              Upload a new PDF/DOCX (up to {settings?.limits?.maxPages || 200} pages) or select
-              existing documents from your private library.
+              Upload a new PDF or DOCX, or select existing documents from your private library.
             </DialogDescription>
           </DialogHeader>
 

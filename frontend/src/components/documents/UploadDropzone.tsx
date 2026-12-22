@@ -157,7 +157,7 @@ export function UploadDropzone({
           {uploading ? "Uploading documents..." : "Drag & drop PDF or DOCX files here"}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Supports up to {maxPages} pages · Max {maxSizeMb} MB per file · Multiple uploads supported
+          PDF and DOCX supported · Multiple uploads allowed
         </p>
 
         {!uploading && (

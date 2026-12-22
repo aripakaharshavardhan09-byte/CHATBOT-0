@@ -209,55 +209,65 @@ async function processDocumentInNode({ doc, fileBuffer }) {
     [doc.id, doc.user_id]
   );
 
-  // Store pages cleanly inside NeonDB
+  // Store pages cleanly inside NeonDB in a single batched multi-row INSERT
   await query(
     `DELETE FROM document_pages WHERE user_id = $1::uuid AND document_id = $2::uuid`,
     [doc.user_id, doc.id]
   );
-  for (const p of pages) {
-    await query(
-      `INSERT INTO document_pages
-         (user_id, document_id, page_number, text, char_count, word_count,
-          section_heading, method, is_blank, ocr_required, ocr_succeeded, has_tables, error)
-       VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, FALSE, FALSE, FALSE, NULL)`,
-      [
-        doc.user_id,
-        doc.id,
-        p.pageNumber,
-        p.text,
-        p.charCount,
-        p.wordCount,
-        p.sectionHeading,
-        p.method,
-        p.isBlank,
-      ]
-    );
+  if (pages.length > 0) {
+    const pageBatchSize = 25;
+    for (let i = 0; i < pages.length; i += pageBatchSize) {
+      const slice = pages.slice(i, i + pageBatchSize);
+      const vals = [];
+      const placeholders = slice.map((p, idx) => {
+        vals.push(doc.user_id, doc.id, p.pageNumber, p.text, p.charCount, p.wordCount, p.sectionHeading, p.method, p.isBlank);
+        const bb = idx * 9;
+        return `($${bb + 1}::uuid, $${bb + 2}::uuid, $${bb + 3}, $${bb + 4}, $${bb + 5}, $${bb + 6}, $${bb + 7}, $${bb + 8}, $${bb + 9}, FALSE, FALSE, FALSE, NULL)`;
+      });
+      await query(
+        `INSERT INTO document_pages
+           (user_id, document_id, page_number, text, char_count, word_count,
+            section_heading, method, is_blank, ocr_required, ocr_succeeded, has_tables, error)
+         VALUES ${placeholders.join(", ")}`,
+        vals
+      );
+    }
   }
 
-  // Store chunks inside NeonDB (full-text GIN indexed immediately!)
+  // Store chunks inside NeonDB in batched multi-row INSERT (much faster over Neon serverless!)
   const chunks = chunkPagesList(pages);
   await query(
     `DELETE FROM document_chunks WHERE user_id = $1::uuid AND document_id = $2::uuid`,
     [doc.user_id, doc.id]
   );
-  for (const c of chunks) {
-    await query(
-      `INSERT INTO document_chunks
-         (user_id, document_id, original_file_name, chunk_index, text,
-          token_count, page_numbers, section_heading, embedding, metadata)
-       VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7::int[], $8, NULL, $9::jsonb)`,
-      [
-        doc.user_id,
-        doc.id,
-        doc.original_file_name,
-        c.chunkIndex,
-        c.text,
-        c.tokenCount,
-        c.pageNumbers,
-        c.sectionHeading,
-        JSON.stringify({ pageStart: c.pageNumbers[0], pageEnd: c.pageNumbers[c.pageNumbers.length - 1] }),
-      ]
-    );
+  if (chunks.length > 0) {
+    const chunkBatchSize = 25;
+    for (let i = 0; i < chunks.length; i += chunkBatchSize) {
+      const slice = chunks.slice(i, i + chunkBatchSize);
+      const vals = [];
+      const placeholders = slice.map((c, idx) => {
+        vals.push(
+          doc.user_id,
+          doc.id,
+          doc.original_file_name,
+          c.chunkIndex,
+          c.text,
+          c.tokenCount,
+          c.pageNumbers,
+          c.sectionHeading,
+          JSON.stringify({ pageStart: c.pageNumbers[0], pageEnd: c.pageNumbers[c.pageNumbers.length - 1] })
+        );
+        const bb = idx * 9;
+        return `($${bb + 1}::uuid, $${bb + 2}::uuid, $${bb + 3}, $${bb + 4}, $${bb + 5}, $${bb + 6}, $${bb + 7}::int[], $${bb + 8}, NULL, $${bb + 9}::jsonb)`;
+      });
+      await query(
+        `INSERT INTO document_chunks
+           (user_id, document_id, original_file_name, chunk_index, text,
+            token_count, page_numbers, section_heading, embedding, metadata)
+         VALUES ${placeholders.join(", ")}`,
+        vals
+      );
+    }
   }
 
   const report = {
@@ -438,11 +448,13 @@ async function retrieveChunksFromNeonDB({ userId, query: userQuery, documentIds,
   });
 
   scored.sort((a, b) => b.totalScore - a.totalScore);
-  const matched = scored.filter((s) => s.totalScore > 0.05).slice(0, topK);
+  // Strict relevance filtering: NEVER return unrelated opening chunks when nothing matched!
+  const matched = scored.filter((s) => s.totalScore >= 0.12).slice(0, topK);
+  if (matched.length === 0) {
+    return { chunks: [], retrievalMethod: "neondb_fts_no_match" };
+  }
 
-  // If query is ultra-short (e.g. "ai") and hits exist, prefer matched; otherwise pull opening chunks
-  const chosen = matched.length > 0 ? matched : scored.slice(0, Math.min(4, scored.length));
-  chosen.sort((a, b) => {
+  matched.sort((a, b) => {
     if (a.row.document_id !== b.row.document_id) {
       return a.row.document_id.localeCompare(b.row.document_id);
     }
@@ -450,7 +462,7 @@ async function retrieveChunksFromNeonDB({ userId, query: userQuery, documentIds,
   });
 
   return {
-    chunks: chosen.map((c) => mapRow(c.row, c.totalScore, "neondb_fts")),
+    chunks: matched.map((c) => mapRow(c.row, c.totalScore, "neondb_fts")),
     retrievalMethod: "neondb_fts",
   };
 }

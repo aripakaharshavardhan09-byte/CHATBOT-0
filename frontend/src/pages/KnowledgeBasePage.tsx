@@ -72,6 +72,7 @@ export function KnowledgeBasePage() {
   // Create Collection modal
   const [newKbOpen, setNewKbOpen] = useState(false);
   const [newKbName, setNewKbName] = useState("");
+  const [editingKb, setEditingKb] = useState<KnowledgeBaseItem | null>(null);
 
   const flash = (msg: string) => {
     setError(null);
@@ -224,6 +225,10 @@ export function KnowledgeBasePage() {
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
+    if (content.trim().length > 1000) {
+      setError("Notes content cannot exceed 1,000 characters.");
+      return;
+    }
     setSavingNote(true);
     setError(null);
     try {
@@ -297,15 +302,24 @@ export function KnowledgeBasePage() {
     if (!newKbName.trim()) return;
     setError(null);
     try {
-      const res = await api.post("/knowledge/bases", { name: newKbName.trim() });
-      const created: KnowledgeBaseItem | undefined = res.data?.data?.knowledgeBase;
-      setNewKbOpen(false);
-      setNewKbName("");
-      await loadBases();
-      if (created) setSelectedKbId(created.id);
-      flash(`Created "${res.data?.data?.knowledgeBase?.name}".`);
+      if (editingKb) {
+        await api.patch(`/knowledge/bases/${editingKb.id}`, { name: newKbName.trim() });
+        setEditingKb(null);
+        setNewKbOpen(false);
+        setNewKbName("");
+        await loadBases();
+        flash("Collection renamed.");
+      } else {
+        const res = await api.post("/knowledge/bases", { name: newKbName.trim() });
+        const created: KnowledgeBaseItem | undefined = res.data?.data?.knowledgeBase;
+        setNewKbOpen(false);
+        setNewKbName("");
+        await loadBases();
+        if (created) setSelectedKbId(created.id);
+        flash(`Created "${res.data?.data?.knowledgeBase?.name}".`);
+      }
     } catch (err) {
-      setError(extractErrorMessage(err, "Could not create collection."));
+      setError(extractErrorMessage(err, "Could not save collection."));
     }
   };
 
@@ -336,12 +350,20 @@ export function KnowledgeBasePage() {
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">
               Knowledge Base
             </h1>
-            <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-              Upload PDF, DOCX, CSV, JSON, MD, or TXT files — or add quick notes.
+            <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground sm:text-sm">
+              Store your documents and notes here. CHATBOT + automatically processes the content so you can search and ask questions about it in future conversations.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setNewKbOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingKb(null);
+                setNewKbName("");
+                setNewKbOpen(true);
+              }}
+            >
               <FolderPlus className="h-3.5 w-3.5" />
               New Collection
             </Button>
@@ -414,14 +436,28 @@ export function KnowledgeBasePage() {
                   </span>
                 </button>
                 {!kb.isDefault && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteKb(kb)}
-                    className="pr-2.5 pl-0.5 text-muted-foreground hover:text-destructive"
-                    title={`Delete "${kb.name}"`}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingKb(kb);
+                        setNewKbName(kb.name);
+                        setNewKbOpen(true);
+                      }}
+                      className="px-1 text-muted-foreground hover:text-foreground"
+                      title={`Rename "${kb.name}"`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteKb(kb)}
+                      className="pr-2.5 pl-0.5 text-muted-foreground hover:text-destructive"
+                      title={`Delete "${kb.name}"`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </>
                 )}
               </div>
             );
@@ -534,10 +570,20 @@ export function KnowledgeBasePage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
                   <Badge variant={doc.processingStatus === "completed" ? "success" : "info"}>
                     {doc.processingStatus === "completed" ? "Ready" : doc.processingStatus}
                   </Badge>
+                  {doc.processingStatus === "completed" && (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      onClick={() => navigate(`/?doc=${doc.id}`)}
+                      title="Chat with this Document"
+                    >
+                      <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
+                    </Button>
+                  )}
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -659,13 +705,24 @@ export function KnowledgeBasePage() {
               </div>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="kb-content">Content</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="kb-content">Content</Label>
+                <span
+                  className={cn(
+                    "font-mono text-[11px]",
+                    content.length >= 1000 ? "font-semibold text-destructive" : "text-muted-foreground"
+                  )}
+                >
+                  {content.length}/1000
+                </span>
+              </div>
               <Textarea
                 id="kb-content"
                 rows={6}
+                maxLength={1000}
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Write or paste your note here..."
+                onChange={(e) => setContent(e.target.value.slice(0, 1000))}
+                placeholder="Write or paste your note here (max 1,000 characters)..."
                 required
               />
             </div>
@@ -682,11 +739,11 @@ export function KnowledgeBasePage() {
         </DialogContent>
       </Dialog>
 
-      {/* Create Collection Modal */}
+      {/* Create / Rename Collection Modal */}
       <Dialog open={newKbOpen} onOpenChange={setNewKbOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>New Collection</DialogTitle>
+            <DialogTitle>{editingKb ? "Rename Collection" : "New Collection"}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleCreateKb} className="space-y-3">
             <Input
@@ -699,7 +756,7 @@ export function KnowledgeBasePage() {
               <Button type="button" variant="outline" onClick={() => setNewKbOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Create</Button>
+              <Button type="submit">{editingKb ? "Save" : "Create"}</Button>
             </div>
           </form>
         </DialogContent>

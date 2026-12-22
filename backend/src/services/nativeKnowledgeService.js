@@ -68,13 +68,10 @@ async function storeFallbackKnowledgeChunks({
     [userId, knowledgeItemId]
   );
 
-  for (const ch of chunks) {
-    await query(
-      `INSERT INTO knowledge_chunks
-         (knowledge_item_id, knowledge_base_id, user_id, chunk_index, title, category,
-          content, token_count, embedding, metadata)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, NULL, $9::jsonb)`,
-      [
+  if (chunks.length > 0) {
+    const vals = [];
+    const placeholders = chunks.map((ch, idx) => {
+      vals.push(
         knowledgeItemId,
         knowledgeBaseId,
         userId,
@@ -83,8 +80,17 @@ async function storeFallbackKnowledgeChunks({
         String(category || "General Knowledge").slice(0, 80),
         ch.text,
         ch.tokenCount,
-        JSON.stringify({ tags: Array.isArray(tags) ? tags : [], sourceType: "knowledge_item", fallback: true }),
-      ]
+        JSON.stringify({ tags: Array.isArray(tags) ? tags : [], sourceType: "knowledge_item", fallback: true })
+      );
+      const b = idx * 9;
+      return `($${b + 1}::uuid, $${b + 2}::uuid, $${b + 3}::uuid, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}, $${b + 8}, NULL, $${b + 9}::jsonb)`;
+    });
+    await query(
+      `INSERT INTO knowledge_chunks
+         (knowledge_item_id, knowledge_base_id, user_id, chunk_index, title, category,
+          content, token_count, embedding, metadata)
+       VALUES ${placeholders.join(", ")}`,
+      vals
     );
   }
 

@@ -261,6 +261,7 @@ def _retrieve_chunks_once(request: RetrieveRequest) -> Tuple[List[RetrievedChunk
                     FROM document_chunks
                     WHERE user_id = %s::uuid
                       AND document_id = ANY(%s::uuid[])
+                      AND embedding IS NOT NULL
                     ORDER BY embedding <=> %s::vector ASC
                     LIMIT %s
                     """,
@@ -279,12 +280,41 @@ def _retrieve_chunks_once(request: RetrieveRequest) -> Tuple[List[RetrievedChunk
                            GREATEST(0.0, LEAST(1.0, 1.0 - (embedding <=> %s::vector))) AS semantic_score
                     FROM document_chunks
                     WHERE user_id = %s::uuid
+                      AND embedding IS NOT NULL
                     ORDER BY embedding <=> %s::vector ASC
                     LIMIT %s
                     """,
                     (query_vec, request.userId, query_vec, candidate_limit),
                 )
             raw_candidates: List[Dict[str, Any]] = [dict(r) for r in cur.fetchall()]
+
+            # Also run PostgreSQL FTS so exact technical terms, definitions & fallback chunks are never missed
+            if owned_doc_ids:
+                cur.execute(
+                    """
+                    SELECT id::text,
+                           document_id::text,
+                           original_file_name,
+                           chunk_index,
+                           text,
+                           page_numbers,
+                           section_heading,
+                           0.0 AS semantic_score,
+                           ts_rank_cd(to_tsvector('english', text), websearch_to_tsquery('english', %s)) AS fts_score
+                    FROM document_chunks
+                    WHERE user_id = %s::uuid
+                      AND document_id = ANY(%s::uuid[])
+                      AND to_tsvector('english', text) @@ websearch_to_tsquery('english', %s)
+                    ORDER BY fts_score DESC
+                    LIMIT %s
+                    """,
+                    (request.query, request.userId, owned_doc_ids, request.query, candidate_limit),
+                )
+                seen_ids = {r["id"] for r in raw_candidates}
+                for fts_row in cur.fetchall():
+                    if fts_row["id"] not in seen_ids:
+                        raw_candidates.append(dict(fts_row))
+                        seen_ids.add(fts_row["id"])
 
     if not raw_candidates:
         return [], "pgvector_search"
@@ -294,14 +324,18 @@ def _retrieve_chunks_once(request: RetrieveRequest) -> Tuple[List[RetrievedChunk
 
     for r in raw_candidates:
         sem_score = float(r.get("semantic_score") or 0.0)
+        fts_raw = float(r.get("fts_score") or 0.0)
         kw_score = _compute_keyword_score(
             request.query,
             query_terms,
             r.get("text", ""),
             r.get("section_heading"),
         )
-        combined = (0.72 * sem_score + 0.28 * kw_score) if request.enableRerank else sem_score
-        if combined < request.minScore and kw_score < 0.35:
+        if sem_score > 0.0:
+            combined = (0.72 * sem_score + 0.28 * kw_score) if request.enableRerank else sem_score
+        else:
+            combined = min(1.0, max(kw_score, fts_raw * 1.4))
+        if combined < request.minScore and kw_score < 0.35 and fts_raw <= 0.0:
             continue
 
         doc_id_str = r["document_id"]

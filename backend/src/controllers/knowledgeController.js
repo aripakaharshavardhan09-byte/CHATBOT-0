@@ -364,6 +364,9 @@ const createKnowledgeItem = asyncHandler(async (req, res) => {
   }
 
   const normalizedTags = normalizeTags(tags);
+  if (sourceType === "note" && content.trim().length > 1000) {
+    throw ApiError.badRequest("Notes content cannot exceed 1,000 characters.");
+  }
   const hash = computeContentHash(title, content);
 
   const dup = await query(
@@ -583,6 +586,9 @@ const updateKnowledgeItem = asyncHandler(async (req, res) => {
   const nextCategory = req.body.category !== undefined ? req.body.category.trim() : existing.category;
   const nextTags = req.body.tags !== undefined ? normalizeTags(req.body.tags) : existing.tags;
   const nextSourceRef = req.body.sourceReference !== undefined ? req.body.sourceReference : existing.source_reference;
+  if (existing.source_type === "note" && nextContent.length > 1000) {
+    throw ApiError.badRequest("Notes content cannot exceed 1,000 characters.");
+  }
   const nextHash = computeContentHash(nextTitle, nextContent);
 
   const upd = await query(
