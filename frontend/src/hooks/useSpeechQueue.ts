@@ -353,6 +353,11 @@ export function useSpeechQueue(options?: {
     };
   }, [stopAll]);
 
+  const isActive = useCallback(
+    () => processingRef.current || queueRef.current.length > 0,
+    []
+  );
+
   return {
     isSpeaking,
     isPaused,
@@ -360,6 +365,7 @@ export function useSpeechQueue(options?: {
     activeProvider,
     ttsWarning,
     setTtsWarning,
+    isActive,
     enqueueSentence,
     speakFullMessage,
     pause,

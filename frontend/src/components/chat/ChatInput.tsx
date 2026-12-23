@@ -28,7 +28,7 @@ import {
 import { cn } from "@/utils/cn";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { transcribeAudioBlob } from "@/services/voiceApi";
-import type { ChatMode, DocumentItem, VoiceLanguage } from "@/types";
+import type { ChatMode, DocumentItem } from "@/types";
 
 interface ChatInputProps {
   value: string;
@@ -45,7 +45,6 @@ interface ChatInputProps {
   onUploadClick: () => void;
   disabled?: boolean;
   voiceEnabled?: boolean;
-  inputLanguage?: VoiceLanguage;
   highAccuracyStt?: boolean;
   onOpenVoiceMode?: () => void;
   onVoiceTranscript?: (result: { transcript: string; languageCode: string }) => void;
@@ -133,7 +132,6 @@ export function ChatInput({
   onUploadClick,
   disabled = false,
   voiceEnabled = true,
-  inputLanguage = "auto",
   highAccuracyStt = false,
   onOpenVoiceMode,
   onVoiceTranscript,
@@ -144,70 +142,67 @@ export function ChatInput({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recorder = useVoiceRecorder();
 
+  // Keep refs fresh so VAD auto-stop callbacks never read stale text or overwrite newer transcripts!
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onVoiceTranscriptRef = useRef(onVoiceTranscript);
+  onVoiceTranscriptRef.current = onVoiceTranscript;
+  const sttRequestIdRef = useRef(0);
+
+  const transcribeAndApply = async (blob: Blob | null) => {
+    if (!blob || blob.size < 300) {
+      setVoiceError("Audio was too short. Please speak clearly and try again.");
+      return;
+    }
+    const reqId = ++sttRequestIdRef.current;
+    setIsTranscribing(true);
+    setVoiceError(null);
+    try {
+      // Automatic language detection (English, Telugu, or mixed code-switching)
+      const res = await transcribeAudioBlob({
+        blob,
+        language: "auto",
+        highAccuracy: highAccuracyStt,
+      });
+      if (reqId !== sttRequestIdRef.current) return;
+      const text = res.transcript.trim();
+      if (text) {
+        const current = valueRef.current.trim();
+        const next = current ? `${current} ${text}` : text;
+        onChangeRef.current(next);
+        onVoiceTranscriptRef.current?.({ transcript: text, languageCode: res.languageCode });
+        textareaRef.current?.focus();
+      } else {
+        setVoiceError("No clear speech detected. Please try again.");
+      }
+    } catch (err) {
+      if (reqId !== sttRequestIdRef.current) return;
+      const msg =
+        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
+          ?.error?.message ||
+        (err as Error)?.message ||
+        "Speech recognition failed.";
+      setVoiceError(msg);
+    } finally {
+      if (reqId === sttRequestIdRef.current) setIsTranscribing(false);
+    }
+  };
+
   const handleToggleMic = async () => {
     setVoiceError(null);
     if (recorder.isRecording) {
       const blob = await recorder.stopRecording();
-      if (!blob || blob.size < 250) {
-        setVoiceError("Audio was too short. Please speak clearly and try again.");
-        return;
-      }
-      setIsTranscribing(true);
-      try {
-        const res = await transcribeAudioBlob({
-          blob,
-          language: inputLanguage,
-          highAccuracy: highAccuracyStt,
-        });
-        if (res.transcript.trim()) {
-          const next = value.trim() ? `${value.trim()} ${res.transcript.trim()}` : res.transcript.trim();
-          onChange(next);
-          onVoiceTranscript?.({ transcript: res.transcript.trim(), languageCode: res.languageCode });
-          textareaRef.current?.focus();
-        } else {
-          setVoiceError("No speech detected. Please try again.");
-        }
-      } catch (err) {
-        const msg =
-          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-            ?.error?.message ||
-          (err as Error)?.message ||
-          "Speech recognition failed.";
-        setVoiceError(msg);
-      } finally {
-        setIsTranscribing(false);
-      }
+      await transcribeAndApply(blob);
       return;
     }
 
     await recorder.startRecording({
       enableVad: true,
-      vadSilenceMs: 1600,
+      vadSilenceMs: 1900,
       onAutoStop: async (blob) => {
-        if (!blob || blob.size < 250) return;
-        setIsTranscribing(true);
-        try {
-          const res = await transcribeAudioBlob({
-            blob,
-            language: inputLanguage,
-            highAccuracy: highAccuracyStt,
-          });
-          if (res.transcript.trim()) {
-            const next = value.trim() ? `${value.trim()} ${res.transcript.trim()}` : res.transcript.trim();
-            onChange(next);
-            onVoiceTranscript?.({ transcript: res.transcript.trim(), languageCode: res.languageCode });
-            textareaRef.current?.focus();
-          }
-        } catch (err) {
-          const msg =
-            (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
-              ?.error?.message ||
-            (err as Error)?.message ||
-            "Speech recognition failed.";
-          setVoiceError(msg);
-        } finally {
-          setIsTranscribing(false);
-        }
+        await transcribeAndApply(blob);
       },
       onPermissionDenied: (msg) => setVoiceError(msg),
     });
@@ -507,8 +502,8 @@ export function ChatInput({
                       )}
                       title={
                         recorder.isRecording
-                          ? "Stop recording"
-                          : `Voice input (${inputLanguage === "auto" ? "Auto EN+TE" : inputLanguage})`
+                          ? "Stop & transcribe"
+                          : "Voice input (auto-detects English & Telugu)"
                       }
                       aria-label={recorder.isRecording ? "Stop recording" : "Start voice input"}
                     >

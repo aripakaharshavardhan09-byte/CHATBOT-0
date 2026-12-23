@@ -26,7 +26,7 @@ import { getBrowserVoiceInfo, useSpeechQueue } from "@/hooks/useSpeechQueue";
 import { fetchVoiceConfig } from "@/services/voiceApi";
 import { api } from "@/services/api";
 import { extractErrorMessage } from "@/utils/format";
-import type { ChatMode, VoiceConfig, VoiceLanguage } from "@/types";
+import type { ChatMode, VoiceConfig } from "@/types";
 
 export function SettingsPage() {
   const { user, settings, setUser, refreshSettings } = useAuth();
@@ -401,6 +401,7 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant="default">Auto Language Detection (EN + TE + Mixed)</Badge>
               <Badge variant={voiceConfig?.stt?.configured ? "success" : "warning"}>
                 STT: {voiceConfig?.stt?.configured ? "Groq Whisper Ready" : "Not Configured"}
               </Badge>
@@ -424,36 +425,6 @@ export function SettingsPage() {
             )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="voiceInputLang">Input Language</Label>
-                <select
-                  id="voiceInputLang"
-                  value={voicePrefs.inputLanguage}
-                  onChange={(e) =>
-                    updateVoicePrefs({ inputLanguage: e.target.value as VoiceLanguage })
-                  }
-                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <option value="auto">Auto Detect (English + Telugu)</option>
-                  <option value="en-IN">English (India)</option>
-                  <option value="te-IN">తెలుగు — Telugu (India)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="voiceOutputLang">Response Language</Label>
-                <select
-                  id="voiceOutputLang"
-                  value={voicePrefs.outputLanguage}
-                  onChange={(e) =>
-                    updateVoicePrefs({ outputLanguage: e.target.value as VoiceLanguage })
-                  }
-                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <option value="auto">Auto (Match User)</option>
-                  <option value="en-IN">English (India)</option>
-                  <option value="te-IN">తెలుగు — Telugu (India)</option>
-                </select>
-              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="voiceEn">English Voice</Label>
                 <select

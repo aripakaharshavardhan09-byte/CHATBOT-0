@@ -37,7 +37,6 @@ import type {
   ConversationItem,
   MessageItem,
   VoiceConfig,
-  VoiceLanguage,
   VoicePreferences,
   VoiceState,
 } from "@/types";
@@ -70,12 +69,6 @@ interface VoiceModeOverlayProps {
   }) => void;
   onChatError: (msg: string) => void;
 }
-
-const LANG_OPTIONS: Array<{ id: VoiceLanguage; label: string }> = [
-  { id: "auto", label: "Auto (EN+TE)" },
-  { id: "en-IN", label: "English (IN)" },
-  { id: "te-IN", label: "తెలుగు (TE)" },
-];
 
 export function VoiceModeOverlay({
   open,
@@ -114,16 +107,24 @@ export function VoiceModeOverlay({
   const sessionIdRef = useRef<string | null>(null);
   const sentenceBufferRef = useRef("");
   const mountedOpenRef = useRef(false);
+  const activeConvIdRef = useRef<string | null>(conversationId);
   const handsFreeRef = useRef(voicePrefs.handsFree);
   handsFreeRef.current = voicePrefs.handsFree;
   const mutedRef = useRef(isMuted);
   mutedRef.current = isMuted;
   const requestStartRef = useRef(0);
   const sttAbortRef = useRef<AbortController | null>(null);
+  const sttRequestIdRef = useRef(0);
   const activeRunIdRef = useRef(0);
+  const streamEndedRef = useRef(true);
+  const lastDetectedLangRef = useRef<"en-IN" | "te-IN">("en-IN");
+
+  // Keep conversationId ref always fresh so Turn 2+ never creates duplicate chats!
+  useEffect(() => {
+    if (conversationId) activeConvIdRef.current = conversationId;
+  }, [conversationId]);
 
   const recorder = useVoiceRecorder();
-
   const beginListeningRef = useRef<() => Promise<void>>(async () => {});
 
   const speechQueue = useSpeechQueue({
@@ -133,11 +134,18 @@ export function VoiceModeOverlay({
     },
     onQueueComplete() {
       if (!mountedOpenRef.current) return;
+      // Don't reopen mic while the LLM is still streaming more sentences
+      if (!streamEndedRef.current) return;
+
       if (handsFreeRef.current && !mutedRef.current) {
         setVoiceState("completed");
-        // Short acoustic cushion so speakers stop ringing before mic reopens
         window.setTimeout(() => {
-          if (mountedOpenRef.current && handsFreeRef.current && !mutedRef.current) {
+          if (
+            mountedOpenRef.current &&
+            handsFreeRef.current &&
+            !mutedRef.current &&
+            streamEndedRef.current
+          ) {
             beginListeningRef.current();
           }
         }, 420);
@@ -159,6 +167,7 @@ export function VoiceModeOverlay({
       }
 
       const runId = ++activeRunIdRef.current;
+      streamEndedRef.current = false;
       speechQueue.stopAll();
       setErrorMsg(null);
       setAssistantText("");
@@ -169,23 +178,27 @@ export function VoiceModeOverlay({
       requestStartRef.current = Date.now();
       let gotFirstToken = false;
 
-      const effectiveOutputLang = voicePrefs.outputLanguage;
+      const resolvedLang =
+        detectedLang || detectSpeechLanguage(clean).languageCode;
 
       await sendStream(
         {
-          conversationId: conversationId || undefined,
+          conversationId: activeConvIdRef.current || undefined,
           message: clean,
           mode,
           selectedDocumentIds,
           selectedKnowledgeBaseIds,
           model: activeModel,
           inputSource: "voice",
-          detectedLanguage: detectedLang || detectSpeechLanguage(clean).languageCode,
-          outputLanguage: effectiveOutputLang,
+          detectedLanguage: resolvedLang,
+          outputLanguage: "auto",
         },
         {
           onMeta(meta) {
             if (runId !== activeRunIdRef.current) return;
+            if (meta.conversation?.id) {
+              activeConvIdRef.current = meta.conversation.id;
+            }
             onChatMeta(meta);
             const eff = meta.routeMeta?.effectiveSource;
             setSourceBadge(
@@ -220,7 +233,7 @@ export function VoiceModeOverlay({
             sentenceBufferRef.current = remainder;
             for (const sentence of ready) {
               speechQueue.enqueueSentence(sentence, {
-                language: effectiveOutputLang,
+                language: "auto",
                 voiceEn: voicePrefs.voiceEn,
                 voiceTe: voicePrefs.voiceTe,
                 speed: voicePrefs.speed,
@@ -230,6 +243,10 @@ export function VoiceModeOverlay({
           },
           onDone(done) {
             if (runId !== activeRunIdRef.current) return;
+            streamEndedRef.current = true;
+            if (done.conversation?.id) {
+              activeConvIdRef.current = done.conversation.id;
+            }
             onChatDone({
               conversation: done.conversation,
               assistantMessage: done.assistantMessage,
@@ -238,7 +255,7 @@ export function VoiceModeOverlay({
             sentenceBufferRef.current = "";
             if (tail) {
               speechQueue.enqueueSentence(tail, {
-                language: effectiveOutputLang,
+                language: "auto",
                 voiceEn: voicePrefs.voiceEn,
                 voiceTe: voicePrefs.voiceTe,
                 speed: voicePrefs.speed,
@@ -248,13 +265,22 @@ export function VoiceModeOverlay({
             }
             setLastAssistantText(done.assistantMessage.content);
             setCitationsCount(done.assistantMessage.citations?.length || 0);
-            // If no speech ended up playing (e.g. missing Telugu voice), return cleanly to completed
-            if (!speechQueue.isSpeaking && !tail) {
+
+            // Use ref-backed isActive() (never stale React state!) to know if TTS queue is still playing
+            if (!speechQueue.isActive()) {
               setVoiceState("completed");
+              if (handsFreeRef.current && !mutedRef.current) {
+                window.setTimeout(() => {
+                  if (mountedOpenRef.current && handsFreeRef.current && !mutedRef.current) {
+                    beginListeningRef.current();
+                  }
+                }, 480);
+              }
             }
           },
           onError(msg) {
             if (runId !== activeRunIdRef.current) return;
+            streamEndedRef.current = true;
             setErrorMsg(msg);
             setVoiceState("error");
             onChatError(msg);
@@ -264,7 +290,6 @@ export function VoiceModeOverlay({
     },
     [
       activeModel,
-      conversationId,
       mode,
       onChatDone,
       onChatError,
@@ -273,58 +298,67 @@ export function VoiceModeOverlay({
       selectedKnowledgeBaseIds,
       sendStream,
       speechQueue,
-      voicePrefs,
+      voicePrefs.speed,
+      voicePrefs.voiceEn,
+      voicePrefs.voiceTe,
+      voicePrefs.volume,
     ]
   );
 
   const handleAudioBlob = useCallback(
     async (blob: Blob) => {
       if (!mountedOpenRef.current) return;
-      if (blob.size < 250) {
-        setErrorMsg("Didn't catch any audio. Please speak a bit closer to the microphone.");
+      if (blob.size < 300) {
+        setErrorMsg("Didn't catch enough audio. Please speak clearly and try again.");
         setVoiceState("idle");
         return;
       }
 
-      setErrorMsg(null);
-      setVoiceState("transcribing");
+      const reqId = ++sttRequestIdRef.current;
+      sttAbortRef.current?.abort();
       const ac = new AbortController();
       sttAbortRef.current = ac;
 
+      setErrorMsg(null);
+      setVoiceState("transcribing");
+
       try {
+        // Pure automatic language identification — no manual selector required!
         const res = await transcribeAudioBlob({
           blob,
-          language: voicePrefs.inputLanguage,
+          language: "auto",
           highAccuracy: voicePrefs.highAccuracyStt,
           signal: ac.signal,
         });
+        if (reqId !== sttRequestIdRef.current || !mountedOpenRef.current) return;
         sttAbortRef.current = null;
-        if (!mountedOpenRef.current) return;
 
         setMetrics((m) => ({ ...m, sttMs: res.latencyMs, modelUsed: res.modelUsed }));
+        lastDetectedLangRef.current = res.languageCode;
         const label =
           res.scriptMix === "mixed"
-            ? "Telugu + English"
+            ? "Auto: Telugu + English"
             : res.languageCode === "te-IN"
-            ? "Telugu (te-IN)"
-            : "English (en-IN)";
+            ? "Auto: Telugu"
+            : "Auto: English";
         setDetectedLangLabel(label);
-        setTranscript(res.transcript);
 
-        if (!res.transcript.trim()) {
+        const cleanTranscript = res.transcript.trim();
+        if (!cleanTranscript) {
           setErrorMsg("Could not recognize speech clearly. Please try again.");
           setVoiceState("error");
           return;
         }
+        setTranscript(cleanTranscript);
 
         if (voicePrefs.confirmTranscript || res.needsReview || !voicePrefs.handsFree) {
           setVoiceState("reviewing_transcript");
           return;
         }
 
-        await submitTranscriptToChat(res.transcript, res.languageCode);
+        await submitTranscriptToChat(cleanTranscript, res.languageCode);
       } catch (err) {
-        if ((err as Error)?.name === "AbortError") return;
+        if ((err as Error)?.name === "AbortError" || reqId !== sttRequestIdRef.current) return;
         const message =
           (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
             ?.error?.message ||
@@ -339,15 +373,17 @@ export function VoiceModeOverlay({
       voicePrefs.confirmTranscript,
       voicePrefs.handsFree,
       voicePrefs.highAccuracyStt,
-      voicePrefs.inputLanguage,
     ]
   );
 
   const beginListening = useCallback(async () => {
     if (!mountedOpenRef.current || mutedRef.current) return;
+    sttRequestIdRef.current += 1;
+    sttAbortRef.current?.abort();
+    activeRunIdRef.current += 1;
+    streamEndedRef.current = true;
     speechQueue.stopAll();
     stopStream();
-    activeRunIdRef.current += 1;
     setErrorMsg(null);
     setVoiceState("requesting_permission");
 
@@ -382,24 +418,25 @@ export function VoiceModeOverlay({
   useEffect(() => {
     if (open) {
       mountedOpenRef.current = true;
+      activeConvIdRef.current = conversationId;
+      streamEndedRef.current = true;
       setErrorMsg(null);
       setVoiceState("idle");
       setTranscript("");
+      setDetectedLangLabel(null);
       setAssistantText("");
       setSourceBadge(null);
       setCitationsCount(0);
 
       startVoiceSessionApi({
         conversationId,
-        inputLanguage: voicePrefs.inputLanguage,
-        outputLanguage: voicePrefs.outputLanguage,
+        inputLanguage: "auto",
+        outputLanguage: "auto",
       })
         .then((sess) => {
           sessionIdRef.current = sess.id;
         })
-        .catch(() => {
-          // Non-fatal; direct transcribe + chat still works
-        });
+        .catch(() => {});
 
       if (!isMuted) {
         beginListening();
@@ -407,6 +444,8 @@ export function VoiceModeOverlay({
     } else {
       mountedOpenRef.current = false;
       activeRunIdRef.current += 1;
+      sttRequestIdRef.current += 1;
+      streamEndedRef.current = true;
       sttAbortRef.current?.abort();
       recorder.cancelRecording();
       speechQueue.stopAll();
@@ -420,13 +459,23 @@ export function VoiceModeOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const handleStopOrSendRecording = async () => {
+  // Stop & process (NOT cancel!)
+  const handleStopAndSendRecording = async () => {
     const blob = await recorder.stopRecording();
     if (blob) await handleAudioBlob(blob);
   };
 
+  // Explicit Cancel (discards recording without sending)
+  const handleCancelRecording = () => {
+    sttRequestIdRef.current += 1;
+    recorder.cancelRecording();
+    setVoiceState("interrupted");
+  };
+
   const handleInterrupt = () => {
     activeRunIdRef.current += 1;
+    sttRequestIdRef.current += 1;
+    streamEndedRef.current = true;
     sttAbortRef.current?.abort();
     speechQueue.stopAll();
     stopStream();
@@ -451,7 +500,7 @@ export function VoiceModeOverlay({
     if (!lastAssistantText) return;
     setVoiceState("speaking");
     speechQueue.speakFullMessage(lastAssistantText, {
-      language: voicePrefs.outputLanguage,
+      language: "auto",
       voiceEn: voicePrefs.voiceEn,
       voiceTe: voicePrefs.voiceTe,
       speed: voicePrefs.speed,
@@ -474,7 +523,7 @@ export function VoiceModeOverlay({
       aria-modal="true"
       aria-label="Voice Conversation Mode"
     >
-      {/* Top Bar */}
+      {/* Top Bar — Clean, zero manual language buttons */}
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg">
@@ -483,37 +532,19 @@ export function VoiceModeOverlay({
           <div>
             <div className="text-sm font-bold tracking-tight">CHATBOT + Voice</div>
             <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <span>{voicePrefs.handsFree ? "Hands-Free" : "Push-to-Talk"}</span>
+              <span>Auto Language Detection</span>
               <span>·</span>
-              <span className="capitalize">{mode === "normal" ? "General AI" : mode} Mode</span>
+              <span>{voicePrefs.handsFree ? "Hands-Free" : "Push-to-Talk"}</span>
               {voiceConfig?.tts?.configured ? (
-                <span className="text-emerald-400">· Azure Neural TTS</span>
+                <span className="hidden text-emerald-400 sm:inline">· Azure Neural TTS</span>
               ) : (
-                <span className="text-amber-300">· Browser Voice Fallback</span>
+                <span className="hidden text-amber-300 sm:inline">· Browser Voice Fallback</span>
               )}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="hidden items-center rounded-xl border border-white/10 bg-white/5 p-0.5 sm:flex">
-            {LANG_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onUpdateVoicePrefs({ inputLanguage: opt.id })}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors",
-                  voicePrefs.inputLanguage === opt.id
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-300 hover:bg-white/10"
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
           <Button
             size="icon-sm"
             variant="ghost"
@@ -528,45 +559,17 @@ export function VoiceModeOverlay({
             variant="ghost"
             onClick={onClose}
             className="text-slate-200 hover:bg-white/10 hover:text-white"
-            title="Exit Voice Mode"
+            title="End Voice Session"
           >
             <X className="h-5 w-5" />
           </Button>
         </div>
       </div>
 
-      {/* Quick Settings Drawer */}
+      {/* Quick Settings Drawer (No manual language dropdowns!) */}
       {showQuickSettings && (
         <div className="border-b border-white/10 bg-slate-900/90 px-4 py-3 text-xs sm:px-6">
-          <div className="mx-auto grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label className="text-[11px] text-slate-300">Input Language</Label>
-              <select
-                value={voicePrefs.inputLanguage}
-                onChange={(e) =>
-                  onUpdateVoicePrefs({ inputLanguage: e.target.value as VoiceLanguage })
-                }
-                className="h-8 w-full rounded-lg border border-white/15 bg-slate-950 px-2 text-xs text-white"
-              >
-                <option value="auto">Auto Detect (EN + TE)</option>
-                <option value="en-IN">English (India)</option>
-                <option value="te-IN">Telugu (India)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-[11px] text-slate-300">Output Language</Label>
-              <select
-                value={voicePrefs.outputLanguage}
-                onChange={(e) =>
-                  onUpdateVoicePrefs({ outputLanguage: e.target.value as VoiceLanguage })
-                }
-                className="h-8 w-full rounded-lg border border-white/15 bg-slate-950 px-2 text-xs text-white"
-              >
-                <option value="auto">Auto (Match User)</option>
-                <option value="en-IN">English (India)</option>
-                <option value="te-IN">Telugu (India)</option>
-              </select>
-            </div>
+          <div className="mx-auto grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label className="text-[11px] text-slate-300">
                 Speaking Speed ({voicePrefs.speed.toFixed(2)}x)
@@ -581,6 +584,20 @@ export function VoiceModeOverlay({
                 className="w-full accent-blue-500"
               />
             </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] text-slate-300">
+                Speech-End Pause ({(voicePrefs.vadSilenceMs / 1000).toFixed(1)}s)
+              </Label>
+              <input
+                type="range"
+                min={1000}
+                max={3200}
+                step={100}
+                value={voicePrefs.vadSilenceMs}
+                onChange={(e) => onUpdateVoicePrefs({ vadSilenceMs: Number(e.target.value) })}
+                className="w-full accent-blue-500"
+              />
+            </div>
             <div className="flex items-center justify-between gap-2">
               <Label className="text-[11px] text-slate-300">Hands-Free Auto Listen</Label>
               <Switch
@@ -589,17 +606,10 @@ export function VoiceModeOverlay({
               />
             </div>
             <div className="flex items-center justify-between gap-2">
-              <Label className="text-[11px] text-slate-300">Confirm Transcript</Label>
+              <Label className="text-[11px] text-slate-300">Confirm Transcript First</Label>
               <Switch
                 checked={voicePrefs.confirmTranscript}
                 onCheckedChange={(checked) => onUpdateVoicePrefs({ confirmTranscript: checked })}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <Label className="text-[11px] text-slate-300">High-Accuracy Whisper v3</Label>
-              <Switch
-                checked={voicePrefs.highAccuracyStt}
-                onCheckedChange={(checked) => onUpdateVoicePrefs({ highAccuracyStt: checked })}
               />
             </div>
           </div>
@@ -610,29 +620,10 @@ export function VoiceModeOverlay({
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-4 py-6 sm:px-8">
         <VoiceOrb state={voiceState} audioLevel={recorder.audioLevel} />
 
-        {/* Mobile language switcher */}
-        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-0.5 sm:hidden">
-          {LANG_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onUpdateVoicePrefs({ inputLanguage: opt.id })}
-              className={cn(
-                "rounded-lg px-2.5 py-1 text-[11px] font-semibold",
-                voicePrefs.inputLanguage === opt.id
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-300"
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Source & Latency pills */}
+        {/* Detected Language, Source & Live Latency pills */}
         <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
           {detectedLangLabel && (
-            <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-slate-200">
+            <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 font-medium text-sky-200">
               {detectedLangLabel}
             </span>
           )}
@@ -666,7 +657,7 @@ export function VoiceModeOverlay({
           )}
         </div>
 
-        {/* Transcript Review or Live Display */}
+        {/* Transcript Review / Retry or Live Display */}
         {voiceState === "reviewing_transcript" ? (
           <div className="w-full max-w-xl space-y-3 rounded-2xl border border-white/15 bg-white/5 p-4 backdrop-blur">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
@@ -690,7 +681,7 @@ export function VoiceModeOverlay({
               </Button>
               <Button
                 size="sm"
-                onClick={() => submitTranscriptToChat(transcript)}
+                onClick={() => submitTranscriptToChat(transcript, lastDetectedLangRef.current)}
                 disabled={!transcript.trim()}
               >
                 <Send className="h-3.5 w-3.5" />
@@ -706,9 +697,20 @@ export function VoiceModeOverlay({
               </p>
             )}
             {assistantText && (
-              <div className="max-h-40 overflow-y-auto rounded-2xl border border-blue-400/20 bg-blue-500/10 px-4 py-3 text-left text-sm leading-relaxed text-slate-100">
+              <div className="max-h-44 overflow-y-auto rounded-2xl border border-blue-400/20 bg-blue-500/10 px-4 py-3 text-left text-sm leading-relaxed text-slate-100">
                 {assistantText}
               </div>
+            )}
+            {voiceState === "error" && transcript && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => submitTranscriptToChat(transcript, lastDetectedLangRef.current)}
+                className="border-white/20 bg-white/10 text-white hover:bg-white/20"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Retry Last Transcript
+              </Button>
             )}
           </div>
         )}
@@ -720,7 +722,7 @@ export function VoiceModeOverlay({
         )}
       </div>
 
-      {/* Bottom Controls */}
+      {/* Bottom Controls — clear Stop/Send vs Cancel separation */}
       <div className="border-t border-white/10 bg-slate-950/80 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         <div className="mx-auto flex max-w-lg items-center justify-center gap-3 sm:gap-4">
           <Button
@@ -737,13 +739,24 @@ export function VoiceModeOverlay({
           </Button>
 
           {recorder.isRecording ? (
-            <Button
-              onClick={handleStopOrSendRecording}
-              className="h-14 rounded-full bg-gradient-to-r from-cyan-500 to-blue-600 px-6 text-sm font-semibold text-white shadow-lg hover:opacity-95"
-            >
-              <Check className="h-5 w-5" />
-              Send ({Math.floor(recorder.durationMs / 1000)}s)
-            </Button>
+            <>
+              <Button
+                onClick={handleCancelRecording}
+                variant="ghost"
+                className="h-12 rounded-full border border-white/15 bg-white/10 px-4 text-xs font-semibold text-slate-200 hover:bg-white/20"
+                title="Discard recording"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleStopAndSendRecording}
+                className="h-14 rounded-full bg-gradient-to-r from-cyan-500 to-blue-600 px-6 text-sm font-semibold text-white shadow-lg hover:opacity-95"
+                title="Stop and process recording"
+              >
+                <Check className="h-5 w-5" />
+                Stop &amp; Send ({Math.floor(recorder.durationMs / 1000)}s)
+              </Button>
+            </>
           ) : voiceState === "speaking" || isBusy || speechQueue.isSpeaking ? (
             <Button
               onClick={handleInterrupt}
@@ -764,7 +777,7 @@ export function VoiceModeOverlay({
             </Button>
           )}
 
-          {lastAssistantText && !speechQueue.isSpeaking && (
+          {lastAssistantText && !speechQueue.isSpeaking && !recorder.isRecording && (
             <Button
               size="icon"
               variant="ghost"

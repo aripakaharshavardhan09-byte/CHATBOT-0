@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BookmarkPlus,
   Check,
   ChevronDown,
   Copy,
@@ -40,6 +41,7 @@ interface MessageBubbleProps {
   onPauseSpeech?: () => void;
   onResumeSpeech?: () => void;
   onStopSpeech?: () => void;
+  onSaveToKnowledgeBase?: (message: MessageItem) => Promise<boolean>;
 }
 
 function getSourceBadgeLabel(message: MessageItem): { label: string; className: string } | null {
@@ -86,9 +88,12 @@ export function MessageBubble({
   onPauseSpeech,
   onResumeSpeech,
   onStopSpeech,
+  onSaveToKnowledgeBase,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
+  const [savedToKb, setSavedToKb] = useState(false);
+  const [savingToKb, setSavingToKb] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const [sourcesExpanded, setSourcesExpanded] = useState(true);
@@ -363,6 +368,35 @@ export function MessageBubble({
                   Listen
                 </button>
               )
+            )}
+            {onSaveToKnowledgeBase && message.content && !message.id.startsWith("temp-") && (
+              <button
+                type="button"
+                disabled={savingToKb || savedToKb}
+                onClick={async () => {
+                  setSavingToKb(true);
+                  const ok = await onSaveToKnowledgeBase(message);
+                  setSavingToKb(false);
+                  if (ok) setSavedToKb(true);
+                }}
+                className={cn(
+                  "press-motion inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-white/60 hover:text-emerald-600 dark:hover:bg-white/10",
+                  savedToKb && "text-emerald-600 dark:text-emerald-400"
+                )}
+                title="Explicitly save this approved answer to your Knowledge Base"
+              >
+                {savedToKb ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Saved
+                  </>
+                ) : (
+                  <>
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                    {savingToKb ? "Saving…" : "Save to KB"}
+                  </>
+                )}
+              </button>
             )}
             {isLastAssistant && onRegenerate && (
               <button

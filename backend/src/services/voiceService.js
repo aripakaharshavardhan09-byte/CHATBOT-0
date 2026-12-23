@@ -33,7 +33,7 @@ function getGroqClient() {
 
 // Gentle domain vocabulary hint (never overrides spoken words)
 const TECHNICAL_PROMPT_HINTS =
-  "CHATBOT +, API, React, Node.js, Express, PostgreSQL, NeonDB, pgvector, RAG, Embeddings, Authentication, JWT, Machine Learning, Azure, Python, FastAPI, Telugu, English.";
+  "CHATBOT +, API, React, Node.js, Express, PostgreSQL, NeonDB, pgvector, RAG, Embeddings, Authentication, JWT, Machine Learning, Azure, Python, FastAPI, PDF, DOCX, Knowledge Base. తెలుగు, English.";
 
 const MIME_EXT_MAP = {
   "audio/webm": ".webm",

@@ -242,44 +242,71 @@ async function runMultiRag({
     };
   }
 
-  // Multilingual RAG query expansion: when user asks in Telugu (or mixed Telugu-English),
-  // expand internally to an English search query so 384-dim all-MiniLM-L6-v2 embeddings
-  // retrieve English PDF/KB chunks accurately WITHOUT altering the original user question!
-  let retrievalQuery = userQuery;
+  // Multilingual dual-query RAG: when user speaks/writes Telugu (or mixed Telugu-English),
+  // keep BOTH the original Telugu query (matches Telugu docs/notes) AND an English search-query
+  // variant (matches English PDFs/KB via 384-dim all-MiniLM-L6-v2 + FTS) — never replacing
+  // the user's original question in chat history or answers!
+  let retrievalQueries = [userQuery];
   let queryExpanded = false;
   if (hasTeluguScript(userQuery) && (decision.searchDocuments || decision.searchKnowledge)) {
     if (onStatus) onStatus("Understanding multilingual query...");
     const expanded = await expandMultilingualSearchQuery(userQuery);
-    if (expanded) {
-      retrievalQuery = `${expanded}`;
+    if (expanded && expanded.toLowerCase() !== userQuery.toLowerCase()) {
+      retrievalQueries = [expanded, userQuery];
       queryExpanded = true;
     }
   }
+  const primarySearchQuery = retrievalQueries[0];
+
+  const mergeUniqueChunks = (lists, maxCount) => {
+    const map = new Map();
+    for (const list of lists) {
+      for (const c of list || []) {
+        const key = `${c.sourceType || "document"}:${c.chunkId || c.documentId || c.knowledgeItemId}:${c.chunkIndex ?? 0}`;
+        const prev = map.get(key);
+        if (!prev || Number(c.score || 0) > Number(prev.score || 0)) {
+          map.set(key, c);
+        }
+      }
+    }
+    return [...map.values()]
+      .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+      .slice(0, maxCount);
+  };
 
   // Try Python AI Service Multi-RAG (pgvector 384-dim + FTS + RRF)
   if (!shouldSkipLocalAiService() && decision.searchDocuments === false && decision.searchKnowledge) {
-    // Fast path for knowledge-only
     try {
       if (onStatus) onStatus("Searching your Knowledge Base...");
-      const aiRes = await retrieveMultiRagViaAi({
-        userId,
-        query: retrievalQuery,
-        mode: decision.route === "general" ? "auto" : decision.route,
-        documentIds,
-        knowledgeBaseIds,
-        topK,
-        hasAnyKnowledge,
-      });
-      if (aiRes && Array.isArray(aiRes.chunks)) {
+      const aiResults = await Promise.all(
+        retrievalQueries.map((qText) =>
+          retrieveMultiRagViaAi({
+            userId,
+            query: qText,
+            mode: decision.route === "general" ? "auto" : decision.route,
+            documentIds,
+            knowledgeBaseIds,
+            topK,
+            hasAnyKnowledge,
+          }).catch(() => null)
+        )
+      );
+      const valid = aiResults.filter((r) => r && Array.isArray(r.chunks));
+      if (valid.length > 0) {
+        const merged = mergeUniqueChunks(
+          valid.map((v) => v.chunks),
+          topK
+        );
+        const primary = valid[0];
         return {
-          chunks: aiRes.chunks,
-          route: aiRes.route || decision.route,
-          effectiveSource: aiRes.effectiveSource || (aiRes.chunks.length ? "knowledge" : "general"),
+          chunks: merged,
+          route: primary.route || decision.route,
+          effectiveSource: merged.length ? primary.effectiveSource || "knowledge" : "general",
           allowGeneralFallback: decision.allowGeneralFallback,
-          retrievalMethod: (aiRes.retrievalMethods || []).join("+") || "knowledge_pgvector_rrf",
-          reason: aiRes.reason || decision.reason,
-          documentCount: aiRes.documentCount || 0,
-          knowledgeCount: aiRes.knowledgeCount || 0,
+          retrievalMethod: [...new Set(valid.flatMap((v) => v.retrievalMethods || []))].join("+") || "knowledge_pgvector_rrf",
+          reason: primary.reason || decision.reason,
+          documentCount: merged.filter((c) => c.sourceType === "document").length,
+          knowledgeCount: merged.filter((c) => c.sourceType === "knowledge").length,
           queryExpanded,
         };
       }
@@ -290,12 +317,11 @@ async function runMultiRag({
 
   if (!shouldSkipLocalAiService() && (decision.searchDocuments || decision.searchKnowledge)) {
     try {
-      // Wait for any actively processing attached documents first
       let targetDocIds = [...documentIds];
       if (decision.searchDocuments && documentIds.length > 0) {
         const readyCheck = await retrieveContextForChat({
           userId,
-          query: retrievalQuery,
+          query: primarySearchQuery,
           documentIds,
           historyMessages,
           onStatus,
@@ -316,7 +342,19 @@ async function runMultiRag({
         }
         targetDocIds = (readyCheck.readyDocs || []).map((d) => d.id);
         if (!decision.searchKnowledge) {
-          const docChunks = (readyCheck.chunks || []).map((c) => ({ ...c, sourceType: "document" }));
+          let docChunks = (readyCheck.chunks || []).map((c) => ({ ...c, sourceType: "document" }));
+          if (retrievalQueries.length > 1 && targetDocIds.length > 0) {
+            const extraDoc = await retrieveContextForChat({
+              userId,
+              query: retrievalQueries[1],
+              documentIds: targetDocIds,
+              historyMessages,
+            }).catch(() => ({ chunks: [] }));
+            docChunks = mergeUniqueChunks(
+              [docChunks, (extraDoc.chunks || []).map((c) => ({ ...c, sourceType: "document" }))],
+              topK
+            );
+          }
           return {
             chunks: docChunks,
             route: decision.route,
@@ -332,25 +370,37 @@ async function runMultiRag({
       }
 
       if (onStatus) onStatus("Searching documents & knowledge base in parallel...");
-      const aiRes = await retrieveMultiRagViaAi({
-        userId,
-        query: retrievalQuery,
-        mode: mode === "mixed" ? "hybrid" : decision.route,
-        documentIds: targetDocIds,
-        knowledgeBaseIds,
-        topK,
-        hasAnyKnowledge,
-      });
-      if (aiRes && Array.isArray(aiRes.chunks)) {
+      const aiResults = await Promise.all(
+        retrievalQueries.map((qText) =>
+          retrieveMultiRagViaAi({
+            userId,
+            query: qText,
+            mode: mode === "mixed" ? "hybrid" : decision.route,
+            documentIds: targetDocIds,
+            knowledgeBaseIds,
+            topK,
+            hasAnyKnowledge,
+          }).catch(() => null)
+        )
+      );
+      const valid = aiResults.filter((r) => r && Array.isArray(r.chunks));
+      if (valid.length > 0) {
+        const merged = mergeUniqueChunks(
+          valid.map((v) => v.chunks),
+          topK
+        );
+        const primary = valid[0];
+        const hasDoc = merged.some((c) => c.sourceType === "document");
+        const hasKb = merged.some((c) => c.sourceType === "knowledge");
         return {
-          chunks: aiRes.chunks,
-          route: aiRes.route || decision.route,
-          effectiveSource: aiRes.effectiveSource || (aiRes.chunks.length ? "hybrid" : "general"),
+          chunks: merged,
+          route: primary.route || decision.route,
+          effectiveSource: hasDoc && hasKb ? "hybrid" : hasDoc ? "document" : hasKb ? "knowledge" : "general",
           allowGeneralFallback: decision.allowGeneralFallback,
-          retrievalMethod: (aiRes.retrievalMethods || []).join("+") || "multi_rag_pgvector_rrf",
-          reason: aiRes.reason || decision.reason,
-          documentCount: aiRes.documentCount || 0,
-          knowledgeCount: aiRes.knowledgeCount || 0,
+          retrievalMethod: [...new Set(valid.flatMap((v) => v.retrievalMethods || []))].join("+") || "multi_rag_pgvector_rrf",
+          reason: primary.reason || decision.reason,
+          documentCount: merged.filter((c) => c.sourceType === "document").length,
+          knowledgeCount: merged.filter((c) => c.sourceType === "knowledge").length,
           queryExpanded,
         };
       }
@@ -380,7 +430,7 @@ async function runMultiRag({
     (decision.searchDocuments || effectiveDocIds.length > 0) && effectiveDocIds.length > 0
       ? retrieveContextForChat({
           userId,
-          query: retrievalQuery,
+          query: primarySearchQuery,
           documentIds: effectiveDocIds,
           historyMessages,
           onStatus,
@@ -389,7 +439,7 @@ async function runMultiRag({
     decision.searchKnowledge
       ? retrieveKnowledgeFromNeonDB({
           userId,
-          query: retrievalQuery,
+          query: primarySearchQuery,
           knowledgeBaseIds,
           topK: Math.max(4, topK),
         }).catch(() => ({ chunks: [], retrievalMethod: "kb_error" }))

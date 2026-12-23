@@ -133,26 +133,21 @@ function buildLanguageInstruction({ userMessage, outputLanguage = "auto", detect
   const isTeluguInput =
     detected.hasTelugu || String(detectedLanguage || "").toLowerCase().startsWith("te");
 
-  if (pref === "te-IN") {
-    return `\n\nLANGUAGE REQUIREMENT:
-- Respond naturally in **Telugu (తెలుగు script)** while keeping technical terms, programming keywords, filenames, acronyms, and proper nouns in English (e.g., API, React, Node.js, PostgreSQL, RAG, Embeddings, Azure, PDF).
-- Do NOT translate source citations or alter factual values.`;
+  if (pref === "te-IN" || (pref === "auto" && isTeluguInput)) {
+    return `\n\nLANGUAGE & NATURAL TELUGU STYLE:
+- Write in **natural, everyday Telugu (తెలుగు script)** — the way a knowledgeable native Telugu speaker explains concepts clearly, NOT word-for-word literal translation from English.
+- Avoid robotic or overly formal bookish phrasing. Use simple, friendly, clear Telugu sentence structure.
+- Keep widely used English technical terms, acronyms, filenames, and code identifiers in English (e.g., API, React, Node.js, PostgreSQL, RAG, Embeddings, Azure, PDF, Docker).
+- Never transliterate Telugu into English letters.
+- Good style example: "RAG అంటే Retrieval-Augmented Generation. సింపుల్‌గా చెప్పాలంటే, AI మన ప్రశ్నకు సమాధానం ఇవ్వడానికి ముందుగా మన డాక్యుమెంట్లు లేదా డేటాబేస్‌లో సంబంధిత సమాచారాన్ని వెతుకుతుంది. ఆ సమాచారం ఆధారంగా సరైన సమాధానం ఇస్తుంది."
+- Preserve exact facts, numbers, and original source citations without altering them.`;
   }
   if (pref === "en-IN") {
-    return `\n\nLANGUAGE REQUIREMENT:
-- Respond clearly in **English (India)** even if the user spoke Telugu or mixed Telugu-English. Preserve accurate facts and source citations.`;
+    return `\n\nLANGUAGE & STYLE:
+- Respond clearly and directly in natural **English (India)**. Preserve exact technical terminology, facts, numbers, and source citations.`;
   }
-  if (isTeluguInput) {
-    if (detected.scriptMix === "mixed") {
-      return `\n\nLANGUAGE REQUIREMENT (AUTO):
-- The user spoke/wrote mixed Telugu-English. Understand the complete meaning and respond naturally in clear **Telugu (తెలుగు script)** while keeping English technical terms (e.g., API, React, Node.js, RAG, Azure, PDF, Embeddings) in English.
-- Keep source citations accurate and do not switch unexpectedly to a completely different language.`;
-    }
-    return `\n\nLANGUAGE REQUIREMENT (AUTO):
-- The user spoke/wrote in Telugu. Respond naturally in **Telugu (తెలుగు script)** while keeping standard technical names, acronyms, and code identifiers in English.
-- Preserve exact facts, numbers, and original source citations.`;
-  }
-  return "";
+  return `\n\nLANGUAGE & STYLE:
+- Respond naturally in clear **English (India)** matching the user's language, with accurate technical terms and concise formatting.`;
 }
 
 function buildMessages({

@@ -463,6 +463,26 @@ export function ChatPage() {
     }
   };
 
+  const handleSaveToKnowledgeBase = async (msg: MessageItem): Promise<boolean> => {
+    try {
+      const idx = messages.findIndex((m) => m.id === msg.id);
+      const prevUser = [...messages.slice(0, idx)].reverse().find((m) => m.role === "user");
+      const rawTitle = prevUser?.content || msg.content.slice(0, 60);
+      const title = rawTitle.replace(/\s+/g, " ").trim().slice(0, 120) || "Saved Answer";
+      await api.post("/knowledge/items", {
+        title,
+        content: msg.content,
+        category: "Saved Answers",
+        sourceType: "manual",
+        tags: msg.inputSource === "voice" ? ["voice", "saved"] : ["saved"],
+      });
+      return true;
+    } catch (err) {
+      setError(extractErrorMessage(err, "Could not save answer to Knowledge Base."));
+      return false;
+    }
+  };
+
   const handleToggleDocument = (docId: string) => {
     setSelectedDocIds((prev) => {
       const next = prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId];
@@ -519,6 +539,7 @@ export function ChatPage() {
                 onPauseSpeech={speechQueue.pause}
                 onResumeSpeech={speechQueue.resume}
                 onStopSpeech={speechQueue.stopAll}
+                onSaveToKnowledgeBase={handleSaveToKnowledgeBase}
               />
             ))}
           </div>
@@ -548,7 +569,6 @@ export function ChatPage() {
         onRemoveDocument={(docId) => handleToggleDocument(docId)}
         onUploadClick={() => setUploadModalOpen(true)}
         voiceEnabled={voiceConfig?.enabled !== false}
-        inputLanguage={voicePrefs.inputLanguage}
         highAccuracyStt={voicePrefs.highAccuracyStt}
         onOpenVoiceMode={() => {
           speechQueue.stopAll();
