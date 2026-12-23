@@ -55,6 +55,22 @@ const env = {
   isRender: process.env.RENDER === "true",
   forceEmailOtp: process.env.FORCE_EMAIL_OTP === "true",
   disableEmailOtp: process.env.DISABLE_EMAIL_OTP === "true",
+  voice: {
+    enabled: process.env.VOICE_ENABLED !== "false",
+    sttProvider: (process.env.VOICE_STT_PROVIDER || "groq").trim().toLowerCase(),
+    groqSttModel: (process.env.GROQ_STT_MODEL || "whisper-large-v3-turbo").trim(),
+    groqSttFallbackModel: (process.env.GROQ_STT_FALLBACK_MODEL || "whisper-large-v3").trim(),
+    ttsProvider: (process.env.VOICE_TTS_PROVIDER || "azure").trim().toLowerCase(),
+    azureSpeechKey: (process.env.AZURE_SPEECH_KEY || "").trim(),
+    azureSpeechRegion: (process.env.AZURE_SPEECH_REGION || "").trim(),
+    azureVoiceEn: (process.env.AZURE_TTS_VOICE_EN || "en-IN-AashiNeural").trim(),
+    azureVoiceEnMale: (process.env.AZURE_TTS_VOICE_EN_MALE || "en-IN-AaravNeural").trim(),
+    azureVoiceTe: (process.env.AZURE_TTS_VOICE_TE || "te-IN-ShrutiNeural").trim(),
+    azureVoiceTeMale: (process.env.AZURE_TTS_VOICE_TE_MALE || "te-IN-MohanNeural").trim(),
+    azureRealtimeSttEnabled: process.env.AZURE_REALTIME_STT_ENABLED === "true",
+    maxAudioMb: toInt(process.env.VOICE_MAX_AUDIO_MB, 15),
+    maxDurationSec: toInt(process.env.VOICE_MAX_DURATION_SEC, 180),
+  },
 };
 
 function validateRequiredEnv() {

@@ -59,9 +59,24 @@ const uploadLimiter = rateLimit({
   },
 });
 
+const voiceLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: isTest ? 10000 : 45,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: "RATE_LIMITED",
+      message: "Too many voice requests. Please pause briefly and try again.",
+    },
+  },
+});
+
 module.exports = {
   apiLimiter,
   authLimiter,
   chatLimiter,
   uploadLimiter,
+  voiceLimiter,
 };

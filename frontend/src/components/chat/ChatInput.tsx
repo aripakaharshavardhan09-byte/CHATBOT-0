@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AudioLines,
   BookOpen,
   Check,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   FileText,
   Layers,
   Loader2,
+  Mic,
   Paperclip,
   Send,
   Sparkles,
@@ -24,7 +26,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/utils/cn";
-import type { ChatMode, DocumentItem } from "@/types";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { transcribeAudioBlob } from "@/services/voiceApi";
+import type { ChatMode, DocumentItem, VoiceLanguage } from "@/types";
 
 interface ChatInputProps {
   value: string;
@@ -40,6 +44,11 @@ interface ChatInputProps {
   onRemoveDocument: (docId: string) => void;
   onUploadClick: () => void;
   disabled?: boolean;
+  voiceEnabled?: boolean;
+  inputLanguage?: VoiceLanguage;
+  highAccuracyStt?: boolean;
+  onOpenVoiceMode?: () => void;
+  onVoiceTranscript?: (result: { transcript: string; languageCode: string }) => void;
 }
 
 const MODE_OPTIONS: Array<{
@@ -123,9 +132,86 @@ export function ChatInput({
   onRemoveDocument,
   onUploadClick,
   disabled = false,
+  voiceEnabled = true,
+  inputLanguage = "auto",
+  highAccuracyStt = false,
+  onOpenVoiceMode,
+  onVoiceTranscript,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [focused, setFocused] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recorder = useVoiceRecorder();
+
+  const handleToggleMic = async () => {
+    setVoiceError(null);
+    if (recorder.isRecording) {
+      const blob = await recorder.stopRecording();
+      if (!blob || blob.size < 250) {
+        setVoiceError("Audio was too short. Please speak clearly and try again.");
+        return;
+      }
+      setIsTranscribing(true);
+      try {
+        const res = await transcribeAudioBlob({
+          blob,
+          language: inputLanguage,
+          highAccuracy: highAccuracyStt,
+        });
+        if (res.transcript.trim()) {
+          const next = value.trim() ? `${value.trim()} ${res.transcript.trim()}` : res.transcript.trim();
+          onChange(next);
+          onVoiceTranscript?.({ transcript: res.transcript.trim(), languageCode: res.languageCode });
+          textareaRef.current?.focus();
+        } else {
+          setVoiceError("No speech detected. Please try again.");
+        }
+      } catch (err) {
+        const msg =
+          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
+            ?.error?.message ||
+          (err as Error)?.message ||
+          "Speech recognition failed.";
+        setVoiceError(msg);
+      } finally {
+        setIsTranscribing(false);
+      }
+      return;
+    }
+
+    await recorder.startRecording({
+      enableVad: true,
+      vadSilenceMs: 1600,
+      onAutoStop: async (blob) => {
+        if (!blob || blob.size < 250) return;
+        setIsTranscribing(true);
+        try {
+          const res = await transcribeAudioBlob({
+            blob,
+            language: inputLanguage,
+            highAccuracy: highAccuracyStt,
+          });
+          if (res.transcript.trim()) {
+            const next = value.trim() ? `${value.trim()} ${res.transcript.trim()}` : res.transcript.trim();
+            onChange(next);
+            onVoiceTranscript?.({ transcript: res.transcript.trim(), languageCode: res.languageCode });
+            textareaRef.current?.focus();
+          }
+        } catch (err) {
+          const msg =
+            (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
+              ?.error?.message ||
+            (err as Error)?.message ||
+            "Speech recognition failed.";
+          setVoiceError(msg);
+        } finally {
+          setIsTranscribing(false);
+        }
+      },
+      onPermissionDenied: (msg) => setVoiceError(msg),
+    });
+  };
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -258,6 +344,62 @@ export function ChatInput({
           )}
 
           <div className="glass-input rounded-2xl p-2 sm:p-2.5">
+            {(recorder.isRecording || isTranscribing || voiceError) && (
+              <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/60 px-3 py-1.5 text-xs">
+                {recorder.isRecording ? (
+                  <>
+                    <div className="flex items-center gap-2 text-primary">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                      <span className="font-medium">
+                        Listening ({Math.floor(recorder.durationMs / 1000)}s)
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {[0.5, 1, 0.75, 1.15, 0.6].map((m, i) => (
+                          <span
+                            key={i}
+                            style={{ height: `${Math.max(4, Math.round(5 + recorder.audioLevel * 12 * m))}px` }}
+                            className="w-0.5 rounded-full bg-primary transition-[height] duration-75"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => recorder.cancelRecording()}
+                        className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleMic}
+                        className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </>
+                ) : isTranscribing ? (
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                    <span>Transcribing speech…</span>
+                  </div>
+                ) : (
+                  <div className="flex w-full items-center justify-between gap-2 text-red-600 dark:text-red-300">
+                    <span className="truncate">{voiceError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceError(null)}
+                      className="rounded p-0.5 hover:bg-red-500/15"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="relative">
               {/* Animated prompt hides cleanly on focus OR while typing so it never fights the real cursor */}
               {!value && !focused && (
@@ -349,7 +491,52 @@ export function ChatInput({
                 </DropdownMenu>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+                {voiceEnabled && !isStreaming && (
+                  <>
+                    <Button
+                      type="button"
+                      variant={recorder.isRecording ? "destructive" : "ghost"}
+                      size="icon-sm"
+                      onClick={handleToggleMic}
+                      disabled={isTranscribing || disabled}
+                      className={cn(
+                        "press-motion h-8 w-8 rounded-full",
+                        !recorder.isRecording &&
+                          "text-muted-foreground hover:bg-white/60 hover:text-foreground dark:hover:bg-white/10"
+                      )}
+                      title={
+                        recorder.isRecording
+                          ? "Stop recording"
+                          : `Voice input (${inputLanguage === "auto" ? "Auto EN+TE" : inputLanguage})`
+                      }
+                      aria-label={recorder.isRecording ? "Stop recording" : "Start voice input"}
+                    >
+                      {isTranscribing ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : recorder.isRecording ? (
+                        <Square className="h-3 w-3 fill-current" />
+                      ) : (
+                        <Mic className="h-4 w-4" />
+                      )}
+                    </Button>
+                    {onOpenVoiceMode && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={onOpenVoiceMode}
+                        disabled={disabled}
+                        className="press-motion h-8 w-8 rounded-full text-primary hover:bg-primary/10"
+                        title="Open Voice Conversation Mode"
+                        aria-label="Open Voice Conversation Mode"
+                      >
+                        <AudioLines className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </>
+                )}
+
                 {isStreaming ? (
                   <Button
                     type="button"

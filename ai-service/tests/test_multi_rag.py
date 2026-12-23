@@ -39,6 +39,13 @@ def test_router_auto_mode_routes_correctly():
     assert r4["searchDocuments"] is True
     assert r4["searchKnowledge"] is True
 
+    # Telugu explicit document & knowledge base routing
+    r_te_doc = route_query("నా పీడీఎఫ్ లో ఉన్న అంశాలు", "auto", True, False, False)
+    assert r_te_doc["route"] == "document"
+
+    r_te_kb = route_query("నా నాలెడ్జ్ బేస్ లో ఉన్న సమాచారం", "auto", False, False, True)
+    assert r_te_kb["route"] == "knowledge"
+
 
 def test_answer_verifier_general_and_grounded():
     g = verify_answer_grounding("AI simulates human intelligence.", [], effective_source="general")

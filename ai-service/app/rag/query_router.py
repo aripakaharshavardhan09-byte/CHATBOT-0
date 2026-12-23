@@ -4,22 +4,22 @@ import re
 from typing import Any, Dict, List, Optional
 
 _DOC_EXPLICIT_RE = re.compile(
-    r"\b("
+    r"(\b("
     r"uploaded\s+(?:doc|document|pdf|docx|file|notes)|"
     r"my\s+(?:doc|document|pdf|docx|file|notes|paper|report)|"
     r"this\s+(?:doc|document|pdf|docx|file|chapter|section)|"
     r"chapter\s+\d+|section\s+\d+|pages?\s+\d+|"
     r"from\s+the\s+(?:pdf|doc|document|file)"
-    r")\b",
+    r")\b|పీడీఎఫ్|డాక్యుమెంట్|అధ్యాయం|పేజీ|ఫైల్)",
     re.IGNORECASE,
 )
 
 _KB_EXPLICIT_RE = re.compile(
-    r"\b("
+    r"(\b("
     r"knowledge\s+base|my\s+knowledge|stored\s+knowledge|in\s+my\s+database|"
     r"saved\s+notes?|my\s+notes?|faq|faqs|saved\s+info|project\s+notes?|"
     r"what\s+did\s+i\s+(?:save|store|add|note)"
-    r")\b",
+    r")\b|నాలెడ్జ్|డేటాబేస్|సేవ్|నోట్స్)",
     re.IGNORECASE,
 )
 

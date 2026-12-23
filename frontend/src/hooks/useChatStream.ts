@@ -33,6 +33,9 @@ export interface StreamChatParams {
   model?: string;
   editMessageId?: string;
   regenerateFromMessageId?: string;
+  inputSource?: "text" | "voice";
+  detectedLanguage?: string;
+  outputLanguage?: "auto" | "en-IN" | "te-IN";
 }
 
 export function useChatStream() {

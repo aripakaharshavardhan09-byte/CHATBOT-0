@@ -125,12 +125,44 @@ function formatEvidenceBlock(chunks, maxEvidenceChars = 12000) {
   return out.join("\n\n");
 }
 
+const { detectTextLanguage, normalizeLanguageCode } = require("./speechFormatter");
+
+function buildLanguageInstruction({ userMessage, outputLanguage = "auto", detectedLanguage = null }) {
+  const pref = normalizeLanguageCode(outputLanguage);
+  const detected = detectTextLanguage(userMessage);
+  const isTeluguInput =
+    detected.hasTelugu || String(detectedLanguage || "").toLowerCase().startsWith("te");
+
+  if (pref === "te-IN") {
+    return `\n\nLANGUAGE REQUIREMENT:
+- Respond naturally in **Telugu (తెలుగు script)** while keeping technical terms, programming keywords, filenames, acronyms, and proper nouns in English (e.g., API, React, Node.js, PostgreSQL, RAG, Embeddings, Azure, PDF).
+- Do NOT translate source citations or alter factual values.`;
+  }
+  if (pref === "en-IN") {
+    return `\n\nLANGUAGE REQUIREMENT:
+- Respond clearly in **English (India)** even if the user spoke Telugu or mixed Telugu-English. Preserve accurate facts and source citations.`;
+  }
+  if (isTeluguInput) {
+    if (detected.scriptMix === "mixed") {
+      return `\n\nLANGUAGE REQUIREMENT (AUTO):
+- The user spoke/wrote mixed Telugu-English. Understand the complete meaning and respond naturally in clear **Telugu (తెలుగు script)** while keeping English technical terms (e.g., API, React, Node.js, RAG, Azure, PDF, Embeddings) in English.
+- Keep source citations accurate and do not switch unexpectedly to a completely different language.`;
+    }
+    return `\n\nLANGUAGE REQUIREMENT (AUTO):
+- The user spoke/wrote in Telugu. Respond naturally in **Telugu (తెలుగు script)** while keeping standard technical names, acronyms, and code identifiers in English.
+- Preserve exact facts, numbers, and original source citations.`;
+  }
+  return "";
+}
+
 function buildMessages({
   mode,
   effectiveSource,
   historyMessages,
   userMessage,
   retrievedChunks,
+  outputLanguage = "auto",
+  detectedLanguage = null,
   maxEvidenceChars = 12000,
   maxHistoryChars = 2400,
 }) {
@@ -148,6 +180,8 @@ function buildMessages({
   } else if (mode === "auto" && !hasChunks) {
     systemPrompt = AUTO_GENERAL_SYSTEM_PROMPT;
   }
+
+  systemPrompt += buildLanguageInstruction({ userMessage, outputLanguage, detectedLanguage });
 
   const messages = [{ role: "system", content: systemPrompt }];
 

@@ -6,12 +6,14 @@ const {
   retrieveKnowledgeFromNeonDB,
   resolveLinkedDocumentIds,
 } = require("./nativeKnowledgeService");
+const { expandMultilingualSearchQuery } = require("./voiceService");
+const { hasTeluguScript } = require("../utils/speechFormatter");
 
 const DOC_EXPLICIT_RE =
-  /\b(uploaded\s+(?:doc|document|pdf|docx|file|notes)|my\s+(?:doc|document|pdf|docx|file|notes|paper|report)|this\s+(?:doc|document|pdf|docx|file|chapter|section)|chapter\s+\d+|section\s+\d+|pages?\s+\d+|from\s+the\s+(?:pdf|doc|document|file))\b/i;
+  /(\b(uploaded\s+(?:doc|document|pdf|docx|file|notes)|my\s+(?:doc|document|pdf|docx|file|notes|paper|report)|this\s+(?:doc|document|pdf|docx|file|chapter|section)|chapter\s+\d+|section\s+\d+|pages?\s+\d+|from\s+the\s+(?:pdf|doc|document|file))\b|పీడీఎఫ్|డాక్యుమెంట్|అధ్యాయం|పేజీ|ఫైల్)/i;
 
 const KB_EXPLICIT_RE =
-  /\b(knowledge\s+base|my\s+knowledge|stored\s+knowledge|in\s+my\s+database|saved\s+notes?|faq|faqs|saved\s+info|project\s+notes?|what\s+did\s+i\s+(?:save|store|add|note))\b/i;
+  /(\b(knowledge\s+base|my\s+knowledge|stored\s+knowledge|in\s+my\s+database|saved\s+notes?|faq|faqs|saved\s+info|project\s+notes?|what\s+did\s+i\s+(?:save|store|add|note))\b|నాలెడ్జ్|డేటాబేస్|సేవ్|నోట్స్)/i;
 
 const HYBRID_COMPARE_RE =
   /\b(compare.*(?:document|pdf|notes).*(?:knowledge|database)|compare.*(?:knowledge|database).*(?:document|pdf|notes)|both\s+(?:my\s+)?(?:document|pdf|notes)\s+and\s+(?:my\s+)?(?:knowledge|database))\b/i;
@@ -240,6 +242,20 @@ async function runMultiRag({
     };
   }
 
+  // Multilingual RAG query expansion: when user asks in Telugu (or mixed Telugu-English),
+  // expand internally to an English search query so 384-dim all-MiniLM-L6-v2 embeddings
+  // retrieve English PDF/KB chunks accurately WITHOUT altering the original user question!
+  let retrievalQuery = userQuery;
+  let queryExpanded = false;
+  if (hasTeluguScript(userQuery) && (decision.searchDocuments || decision.searchKnowledge)) {
+    if (onStatus) onStatus("Understanding multilingual query...");
+    const expanded = await expandMultilingualSearchQuery(userQuery);
+    if (expanded) {
+      retrievalQuery = `${expanded}`;
+      queryExpanded = true;
+    }
+  }
+
   // Try Python AI Service Multi-RAG (pgvector 384-dim + FTS + RRF)
   if (!shouldSkipLocalAiService() && decision.searchDocuments === false && decision.searchKnowledge) {
     // Fast path for knowledge-only
@@ -247,7 +263,7 @@ async function runMultiRag({
       if (onStatus) onStatus("Searching your Knowledge Base...");
       const aiRes = await retrieveMultiRagViaAi({
         userId,
-        query: userQuery,
+        query: retrievalQuery,
         mode: decision.route === "general" ? "auto" : decision.route,
         documentIds,
         knowledgeBaseIds,
@@ -264,6 +280,7 @@ async function runMultiRag({
           reason: aiRes.reason || decision.reason,
           documentCount: aiRes.documentCount || 0,
           knowledgeCount: aiRes.knowledgeCount || 0,
+          queryExpanded,
         };
       }
     } catch (err) {
@@ -278,7 +295,7 @@ async function runMultiRag({
       if (decision.searchDocuments && documentIds.length > 0) {
         const readyCheck = await retrieveContextForChat({
           userId,
-          query: userQuery,
+          query: retrievalQuery,
           documentIds,
           historyMessages,
           onStatus,
@@ -294,6 +311,7 @@ async function runMultiRag({
             reason: decision.reason,
             documentCount: 0,
             knowledgeCount: 0,
+            queryExpanded,
           };
         }
         targetDocIds = (readyCheck.readyDocs || []).map((d) => d.id);
@@ -308,6 +326,7 @@ async function runMultiRag({
             reason: decision.reason,
             documentCount: docChunks.length,
             knowledgeCount: 0,
+            queryExpanded,
           };
         }
       }
@@ -315,7 +334,7 @@ async function runMultiRag({
       if (onStatus) onStatus("Searching documents & knowledge base in parallel...");
       const aiRes = await retrieveMultiRagViaAi({
         userId,
-        query: userQuery,
+        query: retrievalQuery,
         mode: mode === "mixed" ? "hybrid" : decision.route,
         documentIds: targetDocIds,
         knowledgeBaseIds,
@@ -332,6 +351,7 @@ async function runMultiRag({
           reason: aiRes.reason || decision.reason,
           documentCount: aiRes.documentCount || 0,
           knowledgeCount: aiRes.knowledgeCount || 0,
+          queryExpanded,
         };
       }
     } catch (err) {
@@ -360,7 +380,7 @@ async function runMultiRag({
     (decision.searchDocuments || effectiveDocIds.length > 0) && effectiveDocIds.length > 0
       ? retrieveContextForChat({
           userId,
-          query: userQuery,
+          query: retrievalQuery,
           documentIds: effectiveDocIds,
           historyMessages,
           onStatus,
@@ -369,7 +389,7 @@ async function runMultiRag({
     decision.searchKnowledge
       ? retrieveKnowledgeFromNeonDB({
           userId,
-          query: userQuery,
+          query: retrievalQuery,
           knowledgeBaseIds,
           topK: Math.max(4, topK),
         }).catch(() => ({ chunks: [], retrievalMethod: "kb_error" }))

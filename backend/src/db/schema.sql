@@ -321,3 +321,22 @@ BEGIN
     CHECK (feedback IS NULL OR feedback IN ('up', 'down'));
 EXCEPTION WHEN undefined_object THEN NULL;
 END $$;
+
+-- ============================================================================
+-- CHATBOT + VOICE ASSISTANT (Backward-Compatible Message Metadata)
+-- ============================================================================
+ALTER TABLE messages
+  ADD COLUMN IF NOT EXISTS input_source VARCHAR(16) NOT NULL DEFAULT 'text';
+ALTER TABLE messages
+  ADD COLUMN IF NOT EXISTS detected_language VARCHAR(24);
+ALTER TABLE messages
+  ADD COLUMN IF NOT EXISTS output_language VARCHAR(24);
+
+DO $$
+BEGIN
+  ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_input_source_check;
+  ALTER TABLE messages
+    ADD CONSTRAINT messages_input_source_check
+    CHECK (input_source IN ('text', 'voice'));
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;

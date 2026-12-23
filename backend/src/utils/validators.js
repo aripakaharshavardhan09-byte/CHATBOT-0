@@ -111,6 +111,9 @@ const chatRequestSchema = z.object({
   stream: z.boolean().optional().default(true),
   editMessageId: uuidSchema.optional(),
   regenerateFromMessageId: uuidSchema.optional(),
+  inputSource: z.enum(["text", "voice"]).optional().default("text"),
+  detectedLanguage: z.string().trim().max(24).optional(),
+  outputLanguage: z.enum(["auto", "en-IN", "te-IN"]).optional().default("auto"),
 });
 
 const feedbackSchema = z.object({

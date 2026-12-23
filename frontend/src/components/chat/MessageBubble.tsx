@@ -5,11 +5,16 @@ import {
   Copy,
   Database,
   FileText,
+  Mic,
+  Pause,
   Pencil,
+  Play,
   RefreshCw,
+  Square,
   ThumbsDown,
   ThumbsUp,
   User,
+  Volume2,
   X,
 } from "lucide-react";
 import { cn } from "@/utils/cn";
@@ -29,6 +34,12 @@ interface MessageBubbleProps {
   onEditUserMessage?: (messageId: string, newContent: string) => void;
   onOpenCitation?: (citation: Citation) => void;
   onFeedback?: (messageId: string, feedback: "up" | "down" | null) => void;
+  isSpeakingThis?: boolean;
+  isPausedSpeech?: boolean;
+  onSpeak?: (message: MessageItem) => void;
+  onPauseSpeech?: () => void;
+  onResumeSpeech?: () => void;
+  onStopSpeech?: () => void;
 }
 
 function getSourceBadgeLabel(message: MessageItem): { label: string; className: string } | null {
@@ -69,6 +80,12 @@ export function MessageBubble({
   onEditUserMessage,
   onOpenCitation,
   onFeedback,
+  isSpeakingThis = false,
+  isPausedSpeech = false,
+  onSpeak,
+  onPauseSpeech,
+  onResumeSpeech,
+  onStopSpeech,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -137,6 +154,12 @@ export function MessageBubble({
                 {message.content}
               </div>
               <div className="mt-1 flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                {message.inputSource === "voice" && (
+                  <span className="mr-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Mic className="h-3 w-3 text-primary" />
+                    Voice
+                  </span>
+                )}
                 {message.isEdited && (
                   <span className="mr-1 text-[11px] text-muted-foreground">(edited)</span>
                 )}
@@ -297,6 +320,50 @@ export function MessageBubble({
                 </>
               )}
             </button>
+            {onSpeak && message.content && (
+              isSpeakingThis ? (
+                <div className="inline-flex items-center gap-0.5 rounded-lg bg-primary/10 px-1 py-0.5">
+                  <button
+                    type="button"
+                    onClick={isPausedSpeech ? onResumeSpeech : onPauseSpeech}
+                    className="press-motion inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                    title={isPausedSpeech ? "Resume speech" : "Pause speech"}
+                  >
+                    {isPausedSpeech ? (
+                      <>
+                        <Play className="h-3.5 w-3.5" />
+                        Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5" />
+                        Pause
+                      </>
+                    )}
+                  </button>
+                  {onStopSpeech && (
+                    <button
+                      type="button"
+                      onClick={onStopSpeech}
+                      className="press-motion rounded p-1 text-primary hover:bg-primary/15"
+                      title="Stop speech"
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSpeak(message)}
+                  className="press-motion inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-white/60 hover:text-foreground dark:hover:bg-white/10"
+                  title="Listen to answer"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Listen
+                </button>
+              )
+            )}
             {isLastAssistant && onRegenerate && (
               <button
                 type="button"

@@ -15,6 +15,7 @@ const authRoutes = require("./routes/authRoutes");
 const documentRoutes = require("./routes/documentRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 const knowledgeRoutes = require("./routes/knowledgeRoutes");
+const voiceRoutes = require("./routes/voiceRoutes");
 const systemRoutes = require("./routes/systemRoutes");
 
 function createApp() {
@@ -52,6 +53,12 @@ function createApp() {
       credentials: true,
       methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
+      exposedHeaders: [
+        "X-Voice-Provider",
+        "X-Voice-Language",
+        "X-Voice-Id",
+        "X-TTS-Latency-Ms",
+      ],
     })(req, res, next);
   });
 
@@ -70,6 +77,7 @@ function createApp() {
   app.use("/api/auth", authRoutes);
   app.use("/api/documents", documentRoutes);
   app.use("/api/knowledge", knowledgeRoutes);
+  app.use("/api/voice", voiceRoutes);
   app.use("/api/chat", chatRoutes);
 
   // Serve built React SPA when frontend/dist exists (Render / single-service production)

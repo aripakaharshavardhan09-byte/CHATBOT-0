@@ -16,6 +16,7 @@ const {
   verifyAnswerGroundingLight,
 } = require("../services/queryRouter");
 const { buildMessages, buildCitations } = require("../utils/promptBuilder");
+const { detectTextLanguage, normalizeLanguageCode } = require("../utils/speechFormatter");
 
 async function validateOwnedKnowledgeBases(userId, kbIds = []) {
   if (!kbIds || kbIds.length === 0) return [];
@@ -240,7 +241,14 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     stream = true,
     editMessageId,
     regenerateFromMessageId,
+    inputSource = "text",
+    detectedLanguage: clientDetectedLang,
+    outputLanguage = "auto",
   } = req.body;
+
+  const detectedInfo = detectTextLanguage(message);
+  const resolvedDetectedLang = clientDetectedLang || detectedInfo.languageCode;
+  const resolvedOutputLang = normalizeLanguageCode(outputLanguage);
 
   // 1. Load or create conversation strictly scoped to req.userId
   let conversation = null;
@@ -340,10 +348,18 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     ]);
   } else {
     const insMsg = await query(
-      `INSERT INTO messages (user_id, conversation_id, role, content, mode)
-       VALUES ($1::uuid, $2::uuid, 'user', $3, $4)
+      `INSERT INTO messages (user_id, conversation_id, role, content, mode, input_source, detected_language, output_language)
+       VALUES ($1::uuid, $2::uuid, 'user', $3, $4, $5, $6, $7)
        RETURNING *`,
-      [req.userId, conversation.id, message, effectiveMode]
+      [
+        req.userId,
+        conversation.id,
+        message,
+        effectiveMode,
+        inputSource === "voice" ? "voice" : "text",
+        resolvedDetectedLang,
+        resolvedOutputLang,
+      ]
     );
     userMessageRow = insMsg.rows[0];
   }
@@ -437,6 +453,7 @@ const sendChatMessage = asyncHandler(async (req, res) => {
       documentCount: rag.documentCount || 0,
       knowledgeCount: rag.knowledgeCount || 0,
       retrievalMethod: rag.retrievalMethod,
+      queryExpanded: Boolean(rag.queryExpanded),
     };
 
     if (rag.retrievalMethod === "documents_failed") {
@@ -530,7 +547,16 @@ const sendChatMessage = asyncHandler(async (req, res) => {
     historyMessages,
     userMessage: promptText,
     retrievedChunks,
+    outputLanguage: resolvedOutputLang,
+    detectedLanguage: resolvedDetectedLang,
   });
+
+  const assistantOutputLang =
+    resolvedOutputLang === "auto"
+      ? detectTextLanguage(promptText).hasTelugu || String(resolvedDetectedLang).startsWith("te")
+        ? "te-IN"
+        : "en-IN"
+      : resolvedOutputLang;
 
   const activeModel = resolveModel(requestedModel || req.user.preferences?.preferredModel);
 
@@ -565,8 +591,8 @@ const sendChatMessage = asyncHandler(async (req, res) => {
 
     const asstRes = await query(
       `INSERT INTO messages
-         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta)
-       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)
+         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta, input_source, detected_language, output_language)
+       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb, $10, $11, $12)
        RETURNING *`,
       [
         req.userId,
@@ -578,6 +604,9 @@ const sendChatMessage = asyncHandler(async (req, res) => {
         JSON.stringify(completion.tokenUsage),
         retrievalMethod,
         JSON.stringify(fullRouteMeta),
+        inputSource === "voice" ? "voice" : "text",
+        assistantOutputLang,
+        resolvedOutputLang,
       ]
     );
 
@@ -636,8 +665,8 @@ const sendChatMessage = asyncHandler(async (req, res) => {
 
     const asstRes = await query(
       `INSERT INTO messages
-         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta)
-       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)
+         (user_id, conversation_id, role, content, mode, model, citations, token_usage, retrieval_method, route_meta, input_source, detected_language, output_language)
+       VALUES ($1::uuid, $2::uuid, 'assistant', $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb, $10, $11, $12)
        RETURNING *`,
       [
         req.userId,
@@ -649,6 +678,9 @@ const sendChatMessage = asyncHandler(async (req, res) => {
         JSON.stringify(completion.tokenUsage),
         retrievalMethod,
         JSON.stringify(fullRouteMeta),
+        inputSource === "voice" ? "voice" : "text",
+        assistantOutputLang,
+        resolvedOutputLang,
       ]
     );
 

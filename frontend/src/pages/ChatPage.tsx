@@ -7,6 +7,7 @@ import { MessageBubble } from "@/components/chat/MessageBubble";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { UploadDropzone } from "@/components/documents/UploadDropzone";
 import { DocumentPreviewModal } from "@/components/documents/DocumentPreviewModal";
+import { VoiceModeOverlay } from "@/components/voice/VoiceModeOverlay";
 import {
   Dialog,
   DialogContent,
@@ -16,10 +17,20 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/context/AuthContext";
 import { useChatStream } from "@/hooks/useChatStream";
+import { useVoicePreferences } from "@/hooks/useVoicePreferences";
+import { useSpeechQueue } from "@/hooks/useSpeechQueue";
+import { fetchVoiceConfig } from "@/services/voiceApi";
 import { api } from "@/services/api";
 import { extractErrorMessage, isProcessingActive } from "@/utils/format";
 import type { WorkspaceOutletContext } from "@/layouts/AppLayout";
-import type { ChatMode, Citation, ConversationItem, DocumentItem, MessageItem } from "@/types";
+import type {
+  ChatMode,
+  Citation,
+  ConversationItem,
+  DocumentItem,
+  MessageItem,
+  VoiceConfig,
+} from "@/types";
 
 // Instant in-memory chat cache (synced live with NeonDB on every open/send)
 const chatHistoryCache = new Map<
@@ -58,14 +69,35 @@ export function ChatPage() {
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig | null>(null);
+  const [pendingVoiceMeta, setPendingVoiceMeta] = useState<{
+    transcript: string;
+    languageCode: string;
+  } | null>(null);
   const [previewState, setPreviewState] = useState<{
     open: boolean;
     documentId: string | null;
     page: number;
   }>({ open: false, documentId: null, page: 1 });
 
+  const { prefs: voicePrefs, updatePrefs: updateVoicePrefs } = useVoicePreferences();
   const { isStreaming, sendStream, stop } = useChatStream();
+  const speechQueue = useSpeechQueue({
+    azureConfigured: voiceConfig?.tts?.configured === true,
+    onError(msg) {
+      setError(msg);
+    },
+  });
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetchVoiceConfig()
+      .then((cfg) => setVoiceConfig(cfg))
+      .catch(() => {
+        // Non-fatal: voice controls degrade gracefully
+      });
+  }, []);
   // Prevent useEffect([convParam]) from wiping live messages when a brand-new chat gets its URL ?c=<id>
   const skipNextFetchConvIdRef = useRef<string | null>(null);
   const isStreamingRef = useRef(false);
@@ -211,8 +243,14 @@ export function ChatPage() {
   const runChatRequest = useCallback(
     async (
       promptText: string,
-      opts?: { editMessageId?: string; regenerateFromMessageId?: string }
+      opts?: {
+        editMessageId?: string;
+        regenerateFromMessageId?: string;
+        inputSource?: "text" | "voice";
+        detectedLanguage?: string;
+      }
     ) => {
+      speechQueue.stopAll();
       setError(null);
       setStreamStatus(
         selectedDocIds.length > 0 || mode === "hybrid"
@@ -238,6 +276,8 @@ export function ChatPage() {
             model: null,
             citations: [],
             tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+            inputSource: opts?.inputSource || "text",
+            detectedLanguage: opts?.detectedLanguage || null,
             createdAt: new Date().toISOString(),
           },
         ]);
@@ -282,6 +322,9 @@ export function ChatPage() {
           model: activeModel,
           editMessageId: opts?.editMessageId,
           regenerateFromMessageId: opts?.regenerateFromMessageId,
+          inputSource: opts?.inputSource || "text",
+          detectedLanguage: opts?.detectedLanguage,
+          outputLanguage: voicePrefs.outputLanguage,
         },
         {
           onMeta(meta) {
@@ -333,6 +376,16 @@ export function ChatPage() {
               });
               return updated;
             });
+            if (voicePrefs.autoSpeak && done.assistantMessage?.content) {
+              speechQueue.speakFullMessage(done.assistantMessage.content, {
+                language: voicePrefs.outputLanguage,
+                voiceEn: voicePrefs.voiceEn,
+                voiceTe: voicePrefs.voiceTe,
+                speed: voicePrefs.speed,
+                volume: voicePrefs.volume,
+                messageId: done.assistantMessage.id,
+              });
+            }
           },
           onError(errMsg) {
             setStreamStatus(null);
@@ -354,7 +407,14 @@ export function ChatPage() {
       setActiveConversationId,
       setHeaderTitle,
       setSearchParams,
+      speechQueue,
       upsertConversation,
+      voicePrefs.autoSpeak,
+      voicePrefs.outputLanguage,
+      voicePrefs.speed,
+      voicePrefs.voiceEn,
+      voicePrefs.voiceTe,
+      voicePrefs.volume,
     ]
   );
 
@@ -362,7 +422,12 @@ export function ChatPage() {
     const trimmed = input.trim();
     if (!trimmed || isStreaming) return;
     setInput("");
-    await runChatRequest(trimmed);
+    const voiceMeta = pendingVoiceMeta;
+    setPendingVoiceMeta(null);
+    await runChatRequest(trimmed, {
+      inputSource: voiceMeta ? "voice" : "text",
+      detectedLanguage: voiceMeta?.languageCode,
+    });
   };
 
   const handleRegenerate = async (assistantMessageId: string) => {
@@ -439,6 +504,21 @@ export function ChatPage() {
                 onEditUserMessage={handleEditUserMessage}
                 onOpenCitation={handleOpenCitation}
                 onFeedback={handleFeedback}
+                isSpeakingThis={speechQueue.activeMessageId === msg.id && speechQueue.isSpeaking}
+                isPausedSpeech={speechQueue.isPaused}
+                onSpeak={(m) =>
+                  speechQueue.speakFullMessage(m.content, {
+                    language: voicePrefs.outputLanguage,
+                    voiceEn: voicePrefs.voiceEn,
+                    voiceTe: voicePrefs.voiceTe,
+                    speed: voicePrefs.speed,
+                    volume: voicePrefs.volume,
+                    messageId: m.id,
+                  })
+                }
+                onPauseSpeech={speechQueue.pause}
+                onResumeSpeech={speechQueue.resume}
+                onStopSpeech={speechQueue.stopAll}
               />
             ))}
           </div>
@@ -467,6 +547,61 @@ export function ChatPage() {
         onToggleDocument={handleToggleDocument}
         onRemoveDocument={(docId) => handleToggleDocument(docId)}
         onUploadClick={() => setUploadModalOpen(true)}
+        voiceEnabled={voiceConfig?.enabled !== false}
+        inputLanguage={voicePrefs.inputLanguage}
+        highAccuracyStt={voicePrefs.highAccuracyStt}
+        onOpenVoiceMode={() => {
+          speechQueue.stopAll();
+          setVoiceModeOpen(true);
+        }}
+        onVoiceTranscript={(res) => setPendingVoiceMeta(res)}
+      />
+
+      {/* Fullscreen ChatGPT-Style Voice Conversation Mode */}
+      <VoiceModeOverlay
+        open={voiceModeOpen}
+        onClose={() => setVoiceModeOpen(false)}
+        voiceConfig={voiceConfig}
+        voicePrefs={voicePrefs}
+        onUpdateVoicePrefs={updateVoicePrefs}
+        conversationId={activeConversationId}
+        mode={mode}
+        selectedDocumentIds={selectedDocIds}
+        selectedKnowledgeBaseIds={selectedKbIds}
+        activeModel={activeModel}
+        sendStream={sendStream}
+        stopStream={stop}
+        onChatMeta={(meta) => {
+          upsertConversation(meta.conversation);
+          setHeaderTitle(meta.conversation.title);
+          if (!activeConversationId && meta.conversation.id) {
+            skipNextFetchConvIdRef.current = meta.conversation.id;
+            setActiveConversationId(meta.conversation.id);
+            setSearchParams({ c: meta.conversation.id }, { replace: true });
+          }
+          if (meta.userMessage) {
+            setMessages((prev) =>
+              prev.some((m) => m.id === meta.userMessage!.id)
+                ? prev
+                : [...prev, meta.userMessage!]
+            );
+          }
+        }}
+        onChatDone={(done) => {
+          upsertConversation(done.conversation);
+          setMessages((prev) => {
+            const exists = prev.some((m) => m.id === done.assistantMessage.id);
+            const updated = exists
+              ? prev.map((m) => (m.id === done.assistantMessage.id ? done.assistantMessage : m))
+              : [...prev, done.assistantMessage];
+            chatHistoryCache.set(done.conversation.id, {
+              conversation: done.conversation,
+              messages: updated,
+            });
+            return updated;
+          });
+        }}
+        onChatError={(msg) => setError(msg)}
       />
 
       {/* Upload & Select Document Modal */}

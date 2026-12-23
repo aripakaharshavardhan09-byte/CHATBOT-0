@@ -180,9 +180,91 @@ export interface MessageItem {
   retrievalMethod?: string | null;
   routeMeta?: RouteMeta;
   feedback?: "up" | "down" | null;
+  inputSource?: "text" | "voice";
+  detectedLanguage?: string | null;
+  outputLanguage?: string | null;
   isEdited?: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export type VoiceLanguage = "auto" | "en-IN" | "te-IN";
+
+export type VoiceState =
+  | "idle"
+  | "requesting_permission"
+  | "listening"
+  | "recording"
+  | "transcribing"
+  | "reviewing_transcript"
+  | "processing"
+  | "searching_knowledge"
+  | "generating"
+  | "speaking"
+  | "interrupted"
+  | "completed"
+  | "error";
+
+export interface VoiceOption {
+  id: string;
+  label: string;
+  language: string;
+  gender: "male" | "female";
+  provider: "azure" | "browser";
+  available?: boolean;
+}
+
+export interface VoiceConfig {
+  enabled: boolean;
+  stt: {
+    provider: string;
+    configured: boolean;
+    primaryModel: string;
+    fallbackModel: string;
+    realtimeEnabled: boolean;
+  };
+  tts: {
+    provider: "azure" | "browser_fallback";
+    configured: boolean;
+    azureRegion: string | null;
+    browserFallbackAvailable: boolean;
+    setupMessage: string | null;
+    defaultVoices: Record<string, string>;
+    voices: VoiceOption[];
+  };
+  languages: Array<{ code: VoiceLanguage; label: string; nativeLabel: string }>;
+  limits: {
+    maxAudioMb: number;
+    maxDurationSec: number;
+  };
+}
+
+export interface TranscribeResult {
+  transcript: string;
+  detectedLanguage: string;
+  languageCode: "en-IN" | "te-IN";
+  scriptMix: "english" | "telugu" | "mixed";
+  hasTelugu: boolean;
+  modelUsed: string;
+  fallbackUsed: boolean;
+  durationSec: number | null;
+  latencyMs: number;
+  confidence: number | null;
+  needsReview: boolean;
+}
+
+export interface VoicePreferences {
+  inputLanguage: VoiceLanguage;
+  outputLanguage: VoiceLanguage;
+  voiceEn: string;
+  voiceTe: string;
+  speed: number;
+  volume: number;
+  autoSpeak: boolean;
+  handsFree: boolean;
+  confirmTranscript: boolean;
+  vadSilenceMs: number;
+  highAccuracyStt: boolean;
 }
 
 export interface ConversationItem {

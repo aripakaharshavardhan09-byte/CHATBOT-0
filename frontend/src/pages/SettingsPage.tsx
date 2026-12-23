@@ -5,9 +5,12 @@ import {
   KeyRound,
   Loader2,
   MailCheck,
+  Mic,
   Palette,
+  Play,
   ShieldCheck,
   User as UserIcon,
+  Volume2,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,13 +21,42 @@ import { Input } from "@/components/ui/input";
 import { OtpInput } from "@/components/auth/OtpInput";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useVoicePreferences } from "@/hooks/useVoicePreferences";
+import { getBrowserVoiceInfo, useSpeechQueue } from "@/hooks/useSpeechQueue";
+import { fetchVoiceConfig } from "@/services/voiceApi";
 import { api } from "@/services/api";
 import { extractErrorMessage } from "@/utils/format";
-import type { ChatMode } from "@/types";
+import type { ChatMode, VoiceConfig, VoiceLanguage } from "@/types";
 
 export function SettingsPage() {
   const { user, settings, setUser, refreshSettings } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { prefs: voicePrefs, updatePrefs: updateVoicePrefs } = useVoicePreferences();
+  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig | null>(null);
+  const [browserVoiceStatus, setBrowserVoiceStatus] = useState<{
+    hasTelugu: boolean;
+    hasEnglish: boolean;
+  }>({ hasTelugu: false, hasEnglish: false });
+  const previewSpeech = useSpeechQueue({
+    azureConfigured: voiceConfig?.tts?.configured === true,
+  });
+
+  useEffect(() => {
+    fetchVoiceConfig()
+      .then((cfg) => setVoiceConfig(cfg))
+      .catch(() => {});
+    const updateVoices = () => {
+      const info = getBrowserVoiceInfo();
+      setBrowserVoiceStatus({ hasTelugu: info.hasTelugu, hasEnglish: info.hasEnglish });
+    };
+    updateVoices();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.addEventListener?.("voiceschanged", updateVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener?.("voiceschanged", updateVoices);
+      };
+    }
+  }, []);
   const [defaultMode, setDefaultMode] = useState<ChatMode>(
     user?.preferences?.defaultMode || "normal"
   );
@@ -354,6 +386,266 @@ export function SettingsPage() {
                 </Button>
               </form>
             )}
+          </CardContent>
+        </Card>
+
+        <Card className="glass-card rounded-2xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Mic className="h-4 w-4 text-primary" />
+              Voice Assistant (English &amp; Telugu)
+            </CardTitle>
+            <CardDescription>
+              Configure speech recognition, neural voice playback, and hands-free Voice Mode.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant={voiceConfig?.stt?.configured ? "success" : "warning"}>
+                STT: {voiceConfig?.stt?.configured ? "Groq Whisper Ready" : "Not Configured"}
+              </Badge>
+              <Badge variant={voiceConfig?.tts?.configured ? "success" : "secondary"}>
+                TTS:{" "}
+                {voiceConfig?.tts?.configured
+                  ? `Azure Speech (${voiceConfig.tts.azureRegion})`
+                  : "Browser Fallback"}
+              </Badge>
+              {!voiceConfig?.tts?.configured && (
+                <Badge variant={browserVoiceStatus.hasTelugu ? "success" : "warning"}>
+                  Telugu Browser Voice: {browserVoiceStatus.hasTelugu ? "Installed" : "Not Found"}
+                </Badge>
+              )}
+            </div>
+
+            {voiceConfig?.tts?.setupMessage && (
+              <div className="rounded-lg border border-amber-300/50 bg-amber-50/60 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+                {voiceConfig.tts.setupMessage}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="voiceInputLang">Input Language</Label>
+                <select
+                  id="voiceInputLang"
+                  value={voicePrefs.inputLanguage}
+                  onChange={(e) =>
+                    updateVoicePrefs({ inputLanguage: e.target.value as VoiceLanguage })
+                  }
+                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="auto">Auto Detect (English + Telugu)</option>
+                  <option value="en-IN">English (India)</option>
+                  <option value="te-IN">తెలుగు — Telugu (India)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="voiceOutputLang">Response Language</Label>
+                <select
+                  id="voiceOutputLang"
+                  value={voicePrefs.outputLanguage}
+                  onChange={(e) =>
+                    updateVoicePrefs({ outputLanguage: e.target.value as VoiceLanguage })
+                  }
+                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="auto">Auto (Match User)</option>
+                  <option value="en-IN">English (India)</option>
+                  <option value="te-IN">తెలుగు — Telugu (India)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="voiceEn">English Voice</Label>
+                <select
+                  id="voiceEn"
+                  value={voicePrefs.voiceEn}
+                  onChange={(e) => updateVoicePrefs({ voiceEn: e.target.value })}
+                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  {(voiceConfig?.tts?.voices || [])
+                    .filter((v) => v.language === "en-IN")
+                    .map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  {!voiceConfig?.tts?.voices?.length && (
+                    <>
+                      <option value="en-IN-AashiNeural">Aashi (Female · Indian English)</option>
+                      <option value="en-IN-AaravNeural">Aarav (Male · Indian English)</option>
+                    </>
+                  )}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="voiceTe">Telugu Voice</Label>
+                <select
+                  id="voiceTe"
+                  value={voicePrefs.voiceTe}
+                  onChange={(e) => updateVoicePrefs({ voiceTe: e.target.value })}
+                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  {(voiceConfig?.tts?.voices || [])
+                    .filter((v) => v.language === "te-IN")
+                    .map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  {!voiceConfig?.tts?.voices?.length && (
+                    <>
+                      <option value="te-IN-ShrutiNeural">Shruti (Female · Telugu)</option>
+                      <option value="te-IN-MohanNeural">Mohan (Male · Telugu)</option>
+                    </>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="flex items-center justify-between text-xs">
+                  <span>Speaking Speed</span>
+                  <span className="font-mono">{voicePrefs.speed.toFixed(2)}x</span>
+                </Label>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={1.75}
+                  step={0.05}
+                  value={voicePrefs.speed}
+                  onChange={(e) => updateVoicePrefs({ speed: Number(e.target.value) })}
+                  className="w-full accent-blue-600"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="flex items-center justify-between text-xs">
+                  <span>Audio Volume</span>
+                  <span className="font-mono">{Math.round(voicePrefs.volume * 100)}%</span>
+                </Label>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1}
+                  step={0.05}
+                  value={voicePrefs.volume}
+                  onChange={(e) => updateVoicePrefs({ volume: Number(e.target.value) })}
+                  className="w-full accent-blue-600"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label className="flex items-center justify-between text-xs">
+                  <span>Auto Turn Detection Silence Threshold</span>
+                  <span className="font-mono">{(voicePrefs.vadSilenceMs / 1000).toFixed(1)}s</span>
+                </Label>
+                <input
+                  type="range"
+                  min={700}
+                  max={2800}
+                  step={100}
+                  value={voicePrefs.vadSilenceMs}
+                  onChange={(e) => updateVoicePrefs({ vadSilenceMs: Number(e.target.value) })}
+                  className="w-full accent-blue-600"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm font-medium">Auto-Speak Replies</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Automatically read assistant answers aloud in regular chat.
+                  </p>
+                </div>
+                <Switch
+                  checked={voicePrefs.autoSpeak}
+                  onCheckedChange={(checked) => updateVoicePrefs({ autoSpeak: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm font-medium">Hands-Free Voice Mode</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Automatically resume listening after the assistant finishes speaking.
+                  </p>
+                </div>
+                <Switch
+                  checked={voicePrefs.handsFree}
+                  onCheckedChange={(checked) => updateVoicePrefs({ handsFree: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm font-medium">Confirm Transcript Before Sending</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Let me review and edit recognized text before asking the AI.
+                  </p>
+                </div>
+                <Switch
+                  checked={voicePrefs.confirmTranscript}
+                  onCheckedChange={(checked) => updateVoicePrefs({ confirmTranscript: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm font-medium">High-Accuracy Whisper v3</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Always use whisper-large-v3 instead of the faster turbo model.
+                  </p>
+                </div>
+                <Switch
+                  checked={voicePrefs.highAccuracyStt}
+                  onCheckedChange={(checked) => updateVoicePrefs({ highAccuracyStt: checked })}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  previewSpeech.speakFullMessage(
+                    "Hello! I am CHATBOT Plus, your multilingual AI assistant.",
+                    {
+                      language: "en-IN",
+                      voiceEn: voicePrefs.voiceEn,
+                      speed: voicePrefs.speed,
+                      volume: voicePrefs.volume,
+                    }
+                  )
+                }
+              >
+                <Play className="h-3.5 w-3.5" />
+                Preview English Voice
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  previewSpeech.speakFullMessage(
+                    "నమస్కారం! నేను CHATBOT Plus, మీ PDF మరియు Knowledge Base సహాయకుడిని.",
+                    {
+                      language: "te-IN",
+                      voiceTe: voicePrefs.voiceTe,
+                      speed: voicePrefs.speed,
+                      volume: voicePrefs.volume,
+                    }
+                  )
+                }
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                Preview Telugu Voice
+              </Button>
+              {previewSpeech.ttsWarning && (
+                <p className="w-full text-xs text-amber-600 dark:text-amber-300">
+                  {previewSpeech.ttsWarning}
+                </p>
+              )}
+            </div>
           </CardContent>
         </Card>
 
