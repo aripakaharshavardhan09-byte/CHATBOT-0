@@ -53,6 +53,8 @@ interface QueueItem {
 
 export function useSpeechQueue(options?: {
   azureConfigured?: boolean;
+  onPlaybackStart?: () => void;
+  onPlaybackPause?: () => void;
   onQueueComplete?: () => void;
   onFirstAudio?: (latencyMs: number) => void;
   onError?: (msg: string) => void;
@@ -65,33 +67,49 @@ export function useSpeechQueue(options?: {
 
   const queueRef = useRef<QueueItem[]>([]);
   const processingRef = useRef(false);
+  const actuallyPlayingRef = useRef(false);
   const sessionTokenRef = useRef(0);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const currentAbortRef = useRef<AbortController | null>(null);
+  const watchdogTimerRef = useRef<number | null>(null);
   const audioCacheRef = useRef<Map<string, string>>(new Map());
   const firstAudioReportedRef = useRef(false);
   const enqueueTimeRef = useRef(0);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
+  const clearWatchdog = useCallback(() => {
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
+
   const stopAll = useCallback(() => {
     sessionTokenRef.current += 1;
     queueRef.current = [];
     processingRef.current = false;
+    actuallyPlayingRef.current = false;
+    clearWatchdog();
 
     if (currentAbortRef.current) {
       currentAbortRef.current.abort();
       currentAbortRef.current = null;
     }
     if (currentAudioRef.current) {
+      const audio = currentAudioRef.current;
+      currentAudioRef.current = null;
       try {
-        currentAudioRef.current.pause();
-        currentAudioRef.current.currentTime = 0;
-        currentAudioRef.current.src = "";
+        audio.onplay = null;
+        audio.onended = null;
+        audio.onpause = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.currentTime = 0;
+        audio.src = "";
       } catch {
         // ignore
       }
-      currentAudioRef.current = null;
     }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
@@ -103,15 +121,23 @@ export function useSpeechQueue(options?: {
     setIsSpeaking(false);
     setIsPaused(false);
     setActiveMessageId(null);
-  }, []);
+  }, [clearWatchdog]);
 
   const pause = useCallback(() => {
     if (currentAudioRef.current && !currentAudioRef.current.paused) {
       currentAudioRef.current.pause();
       setIsPaused(true);
-    } else if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) {
+      actuallyPlayingRef.current = false;
+      optionsRef.current?.onPlaybackPause?.();
+    } else if (
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      window.speechSynthesis.speaking
+    ) {
       window.speechSynthesis.pause();
       setIsPaused(true);
+      actuallyPlayingRef.current = false;
+      optionsRef.current?.onPlaybackPause?.();
     }
   }, []);
 
@@ -119,9 +145,17 @@ export function useSpeechQueue(options?: {
     if (currentAudioRef.current && currentAudioRef.current.paused) {
       currentAudioRef.current.play().catch(() => {});
       setIsPaused(false);
-    } else if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.paused) {
+      actuallyPlayingRef.current = true;
+      optionsRef.current?.onPlaybackStart?.();
+    } else if (
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      window.speechSynthesis.paused
+    ) {
       window.speechSynthesis.resume();
       setIsPaused(false);
+      actuallyPlayingRef.current = true;
+      optionsRef.current?.onPlaybackStart?.();
     }
   }, []);
 
@@ -149,6 +183,17 @@ export function useSpeechQueue(options?: {
           return;
         }
 
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearWatchdog();
+          if (token === sessionTokenRef.current) {
+            actuallyPlayingRef.current = false;
+          }
+          resolve();
+        };
+
         setActiveProvider("browser");
         const utterance = new SpeechSynthesisUtterance(item.text);
         utterance.lang = chosenVoice?.lang || resolvedLang;
@@ -157,23 +202,50 @@ export function useSpeechQueue(options?: {
         utterance.volume = Math.max(0, Math.min(1, item.volume));
 
         utterance.onstart = () => {
-          if (token !== sessionTokenRef.current) return;
+          if (token !== sessionTokenRef.current) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // ignore
+            }
+            finish();
+            return;
+          }
+          actuallyPlayingRef.current = true;
+          setIsSpeaking(true);
+          setIsPaused(false);
+          if (item.messageId) setActiveMessageId(item.messageId);
+          optionsRef.current?.onPlaybackStart?.();
           if (!firstAudioReportedRef.current && enqueueTimeRef.current > 0) {
             firstAudioReportedRef.current = true;
             optionsRef.current?.onFirstAudio?.(Date.now() - enqueueTimeRef.current);
           }
         };
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
+
+        utterance.onend = () => finish();
+        utterance.onerror = () => finish();
+
+        // Safety watchdog: Chrome speechSynthesis occasionally drops onend on long/backgrounded tabs
+        const estimatedMs = Math.max(
+          8000,
+          Math.min(45000, Math.ceil((item.text.length * 130) / Math.max(0.5, item.speed)))
+        );
+        clearWatchdog();
+        watchdogTimerRef.current = window.setTimeout(finish, estimatedMs);
 
         if (token !== sessionTokenRef.current) {
-          resolve();
+          finish();
           return;
         }
-        window.speechSynthesis.speak(utterance);
+
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          finish();
+        }
       });
     },
-    []
+    [clearWatchdog]
   );
 
   const playNext = useCallback(
@@ -182,6 +254,8 @@ export function useSpeechQueue(options?: {
       const item = queueRef.current.shift();
       if (!item) {
         processingRef.current = false;
+        actuallyPlayingRef.current = false;
+        clearWatchdog();
         setIsSpeaking(false);
         setIsPaused(false);
         setActiveMessageId(null);
@@ -190,15 +264,13 @@ export function useSpeechQueue(options?: {
       }
 
       processingRef.current = true;
-      setIsSpeaking(true);
-      setIsPaused(false);
       if (item.messageId) setActiveMessageId(item.messageId);
 
       const detected = detectSpeechLanguage(item.text);
       const resolvedLang: "en-IN" | "te-IN" =
         item.language === "auto" ? detected.languageCode : item.language;
 
-      const tryAzure = optionsRef.current?.azureConfigured !== false;
+      const tryAzure = optionsRef.current?.azureConfigured === true;
       const cacheKey = `${resolvedLang}|${item.voice || ""}|${item.speed.toFixed(2)}|${item.text}`;
 
       if (tryAzure) {
@@ -217,7 +289,6 @@ export function useSpeechQueue(options?: {
             currentAbortRef.current = null;
             if (token !== sessionTokenRef.current) return;
             objectUrl = URL.createObjectURL(res.blob);
-            // Bound cache to ~40 recent sentence clips
             if (audioCacheRef.current.size >= 40) {
               const oldestKey = audioCacheRef.current.keys().next().value;
               if (oldestKey) {
@@ -229,6 +300,7 @@ export function useSpeechQueue(options?: {
             audioCacheRef.current.set(cacheKey, objectUrl);
           }
 
+          if (token !== sessionTokenRef.current) return;
           setActiveProvider("azure");
           setTtsWarning(null);
           const audio = new Audio(objectUrl);
@@ -236,15 +308,48 @@ export function useSpeechQueue(options?: {
           currentAudioRef.current = audio;
 
           await new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              clearWatchdog();
+              if (token === sessionTokenRef.current) {
+                actuallyPlayingRef.current = false;
+              }
+              resolve();
+            };
+
             audio.onplay = () => {
+              if (token !== sessionTokenRef.current) {
+                audio.pause();
+                finish();
+                return;
+              }
+              actuallyPlayingRef.current = true;
+              setIsSpeaking(true);
+              setIsPaused(false);
+              if (item.messageId) setActiveMessageId(item.messageId);
+              optionsRef.current?.onPlaybackStart?.();
               if (!firstAudioReportedRef.current && enqueueTimeRef.current > 0) {
                 firstAudioReportedRef.current = true;
                 optionsRef.current?.onFirstAudio?.(Date.now() - enqueueTimeRef.current);
               }
             };
-            audio.onended = () => resolve();
-            audio.onerror = () => resolve();
-            audio.play().catch(() => resolve());
+            audio.onpause = () => {
+              if (!audio.ended && token === sessionTokenRef.current) {
+                actuallyPlayingRef.current = false;
+                setIsPaused(true);
+                optionsRef.current?.onPlaybackPause?.();
+              }
+            };
+            audio.onended = () => finish();
+            audio.onerror = () => finish();
+
+            // Safety watchdog if browser blocks or hangs audio play
+            clearWatchdog();
+            watchdogTimerRef.current = window.setTimeout(finish, 45000);
+
+            audio.play().catch(() => finish());
           });
 
           if (currentAudioRef.current === audio) {
@@ -258,7 +363,6 @@ export function useSpeechQueue(options?: {
           if ((err as Error)?.name === "AbortError" || token !== sessionTokenRef.current) {
             return;
           }
-          // Gracefully fall back to real browser voices when Azure isn't configured or temporarily fails
           await playWithBrowser(item, resolvedLang, token);
           if (token === sessionTokenRef.current) {
             playNext(token);
@@ -272,7 +376,7 @@ export function useSpeechQueue(options?: {
         playNext(token);
       }
     },
-    [playWithBrowser]
+    [clearWatchdog, playWithBrowser]
   );
 
   const enqueueSentence = useCallback(
@@ -341,7 +445,6 @@ export function useSpeechQueue(options?: {
     [enqueueSentence, stopAll]
   );
 
-  // Clean up cached object URLs on unmount
   useEffect(() => {
     const cache = audioCacheRef.current;
     return () => {
@@ -354,7 +457,7 @@ export function useSpeechQueue(options?: {
   }, [stopAll]);
 
   const isActive = useCallback(
-    () => processingRef.current || queueRef.current.length > 0,
+    () => processingRef.current || queueRef.current.length > 0 || actuallyPlayingRef.current,
     []
   );
 

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { VoiceOrb } from "./VoiceOrb";
+import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -117,7 +118,16 @@ export function VoiceModeOverlay({
   const sttRequestIdRef = useRef(0);
   const activeRunIdRef = useRef(0);
   const streamEndedRef = useRef(true);
+  const handsFreeTimerRef = useRef<number | null>(null);
+  const lastSubmittedRef = useRef<{ reqId: number; text: string } | null>(null);
   const lastDetectedLangRef = useRef<"en-IN" | "te-IN">("en-IN");
+
+  const clearHandsFreeTimer = useCallback(() => {
+    if (handsFreeTimerRef.current !== null) {
+      window.clearTimeout(handsFreeTimerRef.current);
+      handsFreeTimerRef.current = null;
+    }
+  }, []);
 
   // Keep conversationId ref always fresh so Turn 2+ never creates duplicate chats!
   useEffect(() => {
@@ -129,17 +139,31 @@ export function VoiceModeOverlay({
 
   const speechQueue = useSpeechQueue({
     azureConfigured: voiceConfig?.tts?.configured === true,
+    onPlaybackStart() {
+      if (!mountedOpenRef.current) return;
+      // Speaking animation ONLY runs while audio is genuinely playing!
+      setVoiceState("speaking");
+    },
+    onPlaybackPause() {
+      if (!mountedOpenRef.current) return;
+      setVoiceState((prev) => (prev === "speaking" ? "idle" : prev));
+    },
     onFirstAudio(latencyMs) {
       setMetrics((m) => ({ ...m, firstAudioMs: latencyMs }));
     },
     onQueueComplete() {
       if (!mountedOpenRef.current) return;
       // Don't reopen mic while the LLM is still streaming more sentences
-      if (!streamEndedRef.current) return;
+      if (!streamEndedRef.current) {
+        setVoiceState("processing");
+        return;
+      }
 
+      clearHandsFreeTimer();
       if (handsFreeRef.current && !mutedRef.current) {
         setVoiceState("completed");
-        window.setTimeout(() => {
+        handsFreeTimerRef.current = window.setTimeout(() => {
+          handsFreeTimerRef.current = null;
           if (
             mountedOpenRef.current &&
             handsFreeRef.current &&
@@ -150,22 +174,37 @@ export function VoiceModeOverlay({
           }
         }, 420);
       } else {
-        setVoiceState("completed");
+        setVoiceState("idle");
       }
     },
     onError(msg) {
       setErrorMsg(msg);
+      if (mountedOpenRef.current && streamEndedRef.current) {
+        setVoiceState("idle");
+      }
     },
   });
 
   const submitTranscriptToChat = useCallback(
-    async (text: string, detectedLang?: string) => {
+    async (text: string, detectedLang?: string, sourceReqId?: number) => {
       const clean = text.trim();
       if (!clean) {
         setVoiceState("idle");
         return;
       }
 
+      // Deduplicate: never submit the exact same finalized transcript twice for the same turn
+      if (
+        sourceReqId !== undefined &&
+        lastSubmittedRef.current &&
+        lastSubmittedRef.current.reqId === sourceReqId &&
+        lastSubmittedRef.current.text === clean
+      ) {
+        return;
+      }
+      lastSubmittedRef.current = { reqId: sourceReqId ?? -1, text: clean };
+
+      clearHandsFreeTimer();
       const runId = ++activeRunIdRef.current;
       streamEndedRef.current = false;
       speechQueue.stopAll();
@@ -225,7 +264,8 @@ export function VoiceModeOverlay({
               gotFirstToken = true;
               setMetrics((m) => ({ ...m, firstTokenMs: Date.now() - requestStartRef.current }));
             }
-            setVoiceState("speaking");
+            // Stay in "generating" until speechQueue.onPlaybackStart fires from actual audio!
+            setVoiceState((prev) => (prev === "speaking" ? "speaking" : "generating"));
             setAssistantText((prev) => prev + delta);
             sentenceBufferRef.current += delta;
 
@@ -266,11 +306,13 @@ export function VoiceModeOverlay({
             setLastAssistantText(done.assistantMessage.content);
             setCitationsCount(done.assistantMessage.citations?.length || 0);
 
-            // Use ref-backed isActive() (never stale React state!) to know if TTS queue is still playing
+            // If no TTS audio is active/queued (e.g. missing browser voice), return cleanly out of speaking/generating!
             if (!speechQueue.isActive()) {
-              setVoiceState("completed");
+              setVoiceState("idle");
+              clearHandsFreeTimer();
               if (handsFreeRef.current && !mutedRef.current) {
-                window.setTimeout(() => {
+                handsFreeTimerRef.current = window.setTimeout(() => {
+                  handsFreeTimerRef.current = null;
                   if (mountedOpenRef.current && handsFreeRef.current && !mutedRef.current) {
                     beginListeningRef.current();
                   }
@@ -281,6 +323,7 @@ export function VoiceModeOverlay({
           onError(msg) {
             if (runId !== activeRunIdRef.current) return;
             streamEndedRef.current = true;
+            clearHandsFreeTimer();
             setErrorMsg(msg);
             setVoiceState("error");
             onChatError(msg);
@@ -290,6 +333,7 @@ export function VoiceModeOverlay({
     },
     [
       activeModel,
+      clearHandsFreeTimer,
       mode,
       onChatDone,
       onChatError,
@@ -320,7 +364,7 @@ export function VoiceModeOverlay({
       sttAbortRef.current = ac;
 
       setErrorMsg(null);
-      setVoiceState("transcribing");
+      setVoiceState("finalizing");
 
       try {
         // Pure automatic language identification — no manual selector required!
@@ -351,12 +395,14 @@ export function VoiceModeOverlay({
         }
         setTranscript(cleanTranscript);
 
-        if (voicePrefs.confirmTranscript || res.needsReview || !voicePrefs.handsFree) {
+        // Only pause for confirmation if user explicitly enabled Confirm Transcript First
+        if (voicePrefs.confirmTranscript) {
           setVoiceState("reviewing_transcript");
           return;
         }
 
-        await submitTranscriptToChat(cleanTranscript, res.languageCode);
+        // Automatically submit the exact finalized transcript to the existing Multi-RAG chat API!
+        await submitTranscriptToChat(cleanTranscript, res.languageCode, reqId);
       } catch (err) {
         if ((err as Error)?.name === "AbortError" || reqId !== sttRequestIdRef.current) return;
         const message =
@@ -378,6 +424,7 @@ export function VoiceModeOverlay({
 
   const beginListening = useCallback(async () => {
     if (!mountedOpenRef.current || mutedRef.current) return;
+    clearHandsFreeTimer();
     sttRequestIdRef.current += 1;
     sttAbortRef.current?.abort();
     activeRunIdRef.current += 1;
@@ -400,9 +447,10 @@ export function VoiceModeOverlay({
       },
     });
     if (ok && mountedOpenRef.current) {
-      setVoiceState("recording");
+      setVoiceState("listening");
     }
   }, [
+    clearHandsFreeTimer,
     handleAudioBlob,
     recorder,
     speechQueue,
@@ -443,6 +491,7 @@ export function VoiceModeOverlay({
       }
     } else {
       mountedOpenRef.current = false;
+      clearHandsFreeTimer();
       activeRunIdRef.current += 1;
       sttRequestIdRef.current += 1;
       streamEndedRef.current = true;
@@ -456,23 +505,30 @@ export function VoiceModeOverlay({
       }
       setVoiceState("idle");
     }
+    return () => {
+      clearHandsFreeTimer();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Stop & process (NOT cancel!)
   const handleStopAndSendRecording = async () => {
+    clearHandsFreeTimer();
     const blob = await recorder.stopRecording();
     if (blob) await handleAudioBlob(blob);
   };
 
   // Explicit Cancel (discards recording without sending)
   const handleCancelRecording = () => {
+    clearHandsFreeTimer();
     sttRequestIdRef.current += 1;
     recorder.cancelRecording();
-    setVoiceState("interrupted");
+    setVoiceState("idle");
   };
 
+  // Interrupt: stop audio, cancel speech synthesis, stop mic, clear timers, reset cleanly to idle
   const handleInterrupt = () => {
+    clearHandsFreeTimer();
     activeRunIdRef.current += 1;
     sttRequestIdRef.current += 1;
     streamEndedRef.current = true;
@@ -480,7 +536,7 @@ export function VoiceModeOverlay({
     speechQueue.stopAll();
     stopStream();
     recorder.cancelRecording();
-    setVoiceState("interrupted");
+    setVoiceState("idle");
   };
 
   const handleToggleMute = () => {
@@ -498,7 +554,7 @@ export function VoiceModeOverlay({
 
   const handleReplay = () => {
     if (!lastAssistantText) return;
-    setVoiceState("speaking");
+    clearHandsFreeTimer();
     speechQueue.speakFullMessage(lastAssistantText, {
       language: "auto",
       voiceEn: voicePrefs.voiceEn,
@@ -511,6 +567,7 @@ export function VoiceModeOverlay({
   if (!open) return null;
 
   const isBusy =
+    voiceState === "finalizing" ||
     voiceState === "transcribing" ||
     voiceState === "processing" ||
     voiceState === "searching_knowledge" ||
@@ -518,7 +575,7 @@ export function VoiceModeOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-slate-950/92 text-slate-50 backdrop-blur-2xl animate-fade-up"
+      className="dark fixed inset-0 z-50 flex flex-col bg-slate-950/92 text-slate-50 backdrop-blur-2xl animate-fade-up"
       role="dialog"
       aria-modal="true"
       aria-label="Voice Conversation Mode"
@@ -697,8 +754,8 @@ export function VoiceModeOverlay({
               </p>
             )}
             {assistantText && (
-              <div className="max-h-44 overflow-y-auto rounded-2xl border border-blue-400/20 bg-blue-500/10 px-4 py-3 text-left text-sm leading-relaxed text-slate-100">
-                {assistantText}
+              <div className="max-h-72 w-full overflow-y-auto rounded-2xl border border-white/15 bg-slate-900/80 px-4 py-3.5 text-left shadow-inner backdrop-blur sm:px-5 sm:py-4">
+                <MarkdownRenderer content={assistantText} />
               </div>
             )}
             {voiceState === "error" && transcript && (

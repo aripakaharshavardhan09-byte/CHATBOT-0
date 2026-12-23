@@ -195,6 +195,7 @@ export type VoiceState =
   | "requesting_permission"
   | "listening"
   | "recording"
+  | "finalizing"
   | "transcribing"
   | "reviewing_transcript"
   | "processing"

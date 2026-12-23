@@ -46,8 +46,10 @@ interface ChatInputProps {
   disabled?: boolean;
   voiceEnabled?: boolean;
   highAccuracyStt?: boolean;
+  autoSubmitVoice?: boolean;
   onOpenVoiceMode?: () => void;
   onVoiceTranscript?: (result: { transcript: string; languageCode: string }) => void;
+  onAutoSubmitVoice?: (result: { transcript: string; languageCode: string }) => void;
 }
 
 const MODE_OPTIONS: Array<{
@@ -133,8 +135,10 @@ export function ChatInput({
   disabled = false,
   voiceEnabled = true,
   highAccuracyStt = false,
+  autoSubmitVoice = true,
   onOpenVoiceMode,
   onVoiceTranscript,
+  onAutoSubmitVoice,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [focused, setFocused] = useState(false);
@@ -149,7 +153,12 @@ export function ChatInput({
   onChangeRef.current = onChange;
   const onVoiceTranscriptRef = useRef(onVoiceTranscript);
   onVoiceTranscriptRef.current = onVoiceTranscript;
+  const onAutoSubmitVoiceRef = useRef(onAutoSubmitVoice);
+  onAutoSubmitVoiceRef.current = onAutoSubmitVoice;
+  const autoSubmitRef = useRef(autoSubmitVoice);
+  autoSubmitRef.current = autoSubmitVoice;
   const sttRequestIdRef = useRef(0);
+  const lastSubmittedRef = useRef<{ reqId: number; text: string } | null>(null);
 
   const transcribeAndApply = async (blob: Blob | null) => {
     if (!blob || blob.size < 300) {
@@ -169,6 +178,17 @@ export function ChatInput({
       if (reqId !== sttRequestIdRef.current) return;
       const text = res.transcript.trim();
       if (text) {
+        // Deduplicate: never submit the exact same finalized transcript twice
+        if (
+          autoSubmitRef.current &&
+          onAutoSubmitVoiceRef.current &&
+          !(lastSubmittedRef.current?.reqId === reqId && lastSubmittedRef.current?.text === text)
+        ) {
+          lastSubmittedRef.current = { reqId, text };
+          onChangeRef.current("");
+          onAutoSubmitVoiceRef.current({ transcript: text, languageCode: res.languageCode });
+          return;
+        }
         const current = valueRef.current.trim();
         const next = current ? `${current} ${text}` : text;
         onChangeRef.current(next);

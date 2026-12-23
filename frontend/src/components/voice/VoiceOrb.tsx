@@ -36,6 +36,12 @@ const STATE_META: Record<
     coreClass: "from-cyan-400 via-blue-500 to-indigo-600",
     icon: Mic,
   },
+  finalizing: {
+    label: "Finalizing transcript…",
+    ringClass: "border-indigo-400/55 bg-indigo-500/10",
+    coreClass: "from-indigo-500 to-violet-600",
+    icon: Loader2,
+  },
   transcribing: {
     label: "Transcribing speech…",
     ringClass: "border-indigo-400/55 bg-indigo-500/10",
@@ -99,6 +105,7 @@ export function VoiceOrb({ state, audioLevel = 0, className }: VoiceOrbProps) {
   const isSpeaking = state === "speaking";
   const isBusy =
     state === "requesting_permission" ||
+    state === "finalizing" ||
     state === "transcribing" ||
     state === "processing" ||
     state === "searching_knowledge" ||

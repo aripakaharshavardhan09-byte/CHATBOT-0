@@ -570,11 +570,20 @@ export function ChatPage() {
         onUploadClick={() => setUploadModalOpen(true)}
         voiceEnabled={voiceConfig?.enabled !== false}
         highAccuracyStt={voicePrefs.highAccuracyStt}
+        autoSubmitVoice={!voicePrefs.confirmTranscript}
         onOpenVoiceMode={() => {
           speechQueue.stopAll();
           setVoiceModeOpen(true);
         }}
         onVoiceTranscript={(res) => setPendingVoiceMeta(res)}
+        onAutoSubmitVoice={async (res) => {
+          if (isStreaming) return;
+          setPendingVoiceMeta(null);
+          await runChatRequest(res.transcript, {
+            inputSource: "voice",
+            detectedLanguage: res.languageCode,
+          });
+        }}
       />
 
       {/* Fullscreen ChatGPT-Style Voice Conversation Mode */}
