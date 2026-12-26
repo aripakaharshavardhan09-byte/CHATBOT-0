@@ -1,5 +1,7 @@
 # CHATBOT +
 
+LINK TO OPEN -https://chatbot-0-1akf.onrender.com
+
 > **Your Documents. Your AI. Your Answers.**
 
 **CHATBOT +** is a multi-user AI chatbot and Retrieval-Augmented Generation (RAG) workspace built with **React + TypeScript + Tailwind + shadcn/ui**, **Node.js + Express + NeonDB PostgreSQL (`pgvector`) + Groq SDK**, and a **Python FastAPI** document extraction, OCR, embedding, and vector search microservice.
