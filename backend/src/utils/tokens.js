@@ -62,7 +62,7 @@ function getRefreshCookieOptions(expiresAt) {
   return {
     httpOnly: true,
     secure: env.isProd,
-    sameSite: env.isProd ? "strict" : "lax",
+    sameSite: "lax",
     path: "/api/auth",
     expires: expiresAt,
   };

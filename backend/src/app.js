@@ -71,6 +71,11 @@ function createApp() {
     app.use(morgan("tiny"));
   }
 
+  // Lightweight wake-up / uptime ping endpoint (no DB hit)
+  app.get("/api/ping", (req, res) => {
+    res.json({ ok: true, service: "chatbot-plus", timestamp: new Date().toISOString() });
+  });
+
   app.use("/api", apiLimiter);
 
   app.use("/api", systemRoutes);
@@ -84,9 +89,26 @@ function createApp() {
   const frontendDist = path.resolve(__dirname, "../../frontend/dist");
   const indexHtml = path.join(frontendDist, "index.html");
   if (fs.existsSync(indexHtml)) {
-    app.use(express.static(frontendDist));
+    app.use(
+      "/assets",
+      express.static(path.join(frontendDist, "assets"), {
+        maxAge: "1y",
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(frontendDist, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-store");
+          }
+        },
+      })
+    );
     app.get("*", (req, res, next) => {
-      if (req.path.startsWith("/api")) return next();
+      if (req.path.startsWith("/api") || req.path.startsWith("/assets")) return next();
+      res.setHeader("Cache-Control", "no-store");
       return res.sendFile(indexHtml);
     });
   } else {

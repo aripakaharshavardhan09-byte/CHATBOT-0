@@ -21,7 +21,27 @@ export const API_BASE_URL = resolveApiBaseUrl();
 
 // Access token kept strictly in memory (never written to localStorage to reduce XSS exposure).
 // Refresh token is kept in an HTTP-only cookie managed by the backend.
+// A non-sensitive boolean hint avoids firing a guaranteed-401 /auth/refresh call for first-time visitors.
+const SESSION_HINT_KEY = "chatbot_plus_session_hint";
 let inMemoryAccessToken: string | null = null;
+
+export function hasSessionHint(): boolean {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSessionHint(active: boolean) {
+  try {
+    if (typeof window === "undefined") return;
+    if (active) localStorage.setItem(SESSION_HINT_KEY, "1");
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
@@ -51,14 +71,16 @@ let refreshPromise: Promise<string | null> | null = null;
 export async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = axios
-      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
+      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 12000 })
       .then((res) => {
         const nextToken = res.data?.data?.accessToken || null;
         setAccessToken(nextToken);
+        setSessionHint(Boolean(nextToken));
         return nextToken;
       })
       .catch(() => {
         setAccessToken(null);
+        setSessionHint(false);
         return null;
       })
       .finally(() => {

@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   api,
+  hasSessionHint,
   refreshAccessToken,
   setAccessToken,
   setAuthExpiredHandler,
+  setSessionHint,
 } from "@/services/api";
 import type { AppSettings, User } from "@/types";
 
@@ -61,12 +63,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setAuthExpiredHandler(() => {
+      setSessionHint(false);
       setUser(null);
       setSettings(null);
     });
 
     let active = true;
     (async () => {
+      // First-time visitors have no session cookie — skip /auth/refresh to avoid a 401 console error & splash delay
+      if (!hasSessionHint()) {
+        if (active) setIsLoading(false);
+        return;
+      }
+
       try {
         const token = await refreshAccessToken();
         if (token && active) {
@@ -82,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         if (active) {
           setAccessToken(null);
+          setSessionHint(false);
           setUser(null);
         }
       } finally {
@@ -100,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextToken = res.data?.data?.accessToken;
       const nextUser = res.data?.data?.user;
       setAccessToken(nextToken);
+      setSessionHint(true);
       setUser(nextUser);
       await refreshSettings();
     },
@@ -114,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!requiresOtp && data.accessToken && data.user) {
         setAccessToken(data.accessToken);
+        setSessionHint(true);
         setUser(data.user);
         await refreshSettings();
       }
@@ -135,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextToken = res.data?.data?.accessToken;
       const nextUser = res.data?.data?.user;
       setAccessToken(nextToken);
+      setSessionHint(true);
       setUser(nextUser);
       await refreshSettings();
     },
@@ -154,6 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await api.post("/auth/logout");
     } finally {
       setAccessToken(null);
+      setSessionHint(false);
       setUser(null);
       setSettings(null);
     }
